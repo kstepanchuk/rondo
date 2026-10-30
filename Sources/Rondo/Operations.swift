@@ -129,7 +129,7 @@ enum Catalog {
         case .tools:
             // Niche tools go last, past "More".
             let niche: Set<String> = ["live-video", "to-live"]
-            let ops = tools(kind)
+            let ops = tools(kind) + (kind == .audio ? Presets.manage(.audio) : [])
             return ops.filter { !niche.contains($0.id) } + ops.filter { niche.contains($0.id) }
         case .actions: return actions(kind)
         }
