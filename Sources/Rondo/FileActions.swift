@@ -44,6 +44,10 @@ private final class ShelfView: NSView, NSDraggingSource {
     init(urls: [URL]) { self.urls = urls; super.init(frame: .zero) }
     required init?(coder: NSCoder) { fatalError() }
 
+    // The drag takes the file; the window stays where it is.
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func mouseDown(with event: NSEvent) {}
+
     override func draw(_ dirtyRect: NSRect) {
         let icon = urls.count == 1 ? NSWorkspace.shared.icon(forFile: urls[0].path)
                                    : NSWorkspace.shared.icon(for: .folder)

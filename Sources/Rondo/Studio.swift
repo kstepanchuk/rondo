@@ -206,7 +206,7 @@ enum Studio {
             }
             from = r.upperBound
         }
-        throw RondoError(L("Рядом нет .mov, и видео внутри файла не найдено", "No .mov beside it and no embedded video"))
+        throw RondoError(L("Это не Live Photo: видео не найдено", "Not a Live Photo: no video found"))
     }
 
     static let videoToLive = Operation(id: "to-live", title: L("В Live Photo", "To Live Photo"), symbol: "livephoto.badge.automatic") { urls in
@@ -439,7 +439,8 @@ enum Presets {
 
 // MARK: - Edge dock
 
-/// A slim tab on the right edge of the screen. Drag files onto it and the wheel opens without a modifier.
+/// A slim tab near the right edge of the screen, set in from it: a drag that reaches
+/// the very edge makes macOS switch Spaces. Drag files onto it and the wheel opens without a modifier.
 enum EdgeDock {
     private static var panel: NSPanel?
 
@@ -450,7 +451,7 @@ enum EdgeDock {
         }
         guard panel == nil else { return }
         let f = screen.visibleFrame
-        let p = NSPanel(contentRect: NSRect(x: f.maxX - 10, y: f.midY - 50, width: 10, height: 100),
+        let p = NSPanel(contentRect: NSRect(x: f.maxX - 26, y: f.midY - 50, width: 10, height: 100),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.level = .statusBar
         p.isOpaque = false

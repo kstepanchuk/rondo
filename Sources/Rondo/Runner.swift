@@ -80,7 +80,7 @@ enum Toast {
         panel?.orderOut(nil)
         let pal = Palette.current
         let width: CGFloat = files.isEmpty ? 320 : 360
-        let height: CGFloat = files.isEmpty ? 64 : 72
+        let height: CGFloat = error ? 96 : files.isEmpty ? 64 : 72
         let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false
@@ -124,12 +124,14 @@ enum Toast {
         t.font = .systemFont(ofSize: 13, weight: .semibold)
         t.textColor = error ? .systemRed : pal.accent
         t.lineBreakMode = .byTruncatingTail
-        t.frame = NSRect(x: textX, y: height / 2 + 2, width: textWidth, height: 18)
+        t.frame = NSRect(x: textX, y: error ? height - 30 : height / 2 + 2, width: textWidth, height: 18)
         let s = NSTextField(labelWithString: sub)
         s.font = .systemFont(ofSize: 12)
         s.textColor = pal.text
-        s.lineBreakMode = .byTruncatingMiddle
-        s.frame = NSRect(x: textX, y: height / 2 - 20, width: textWidth, height: 18)
+        s.lineBreakMode = error ? .byWordWrapping : .byTruncatingMiddle
+        s.maximumNumberOfLines = error ? 3 : 1
+        s.frame = error ? NSRect(x: textX, y: 8, width: textWidth, height: 50)
+                        : NSRect(x: textX, y: height / 2 - 20, width: textWidth, height: 18)
         s.toolTip = sub
         v.addSubview(t)
         v.addSubview(s)

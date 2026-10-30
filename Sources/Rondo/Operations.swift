@@ -126,7 +126,11 @@ enum Catalog {
     private static func list(_ kind: Kind, _ mode: Mode) -> [Operation] {
         switch mode {
         case .convert: return convert(kind)
-        case .tools: return tools(kind)
+        case .tools:
+            // Niche tools go last, past "More".
+            let niche: Set<String> = ["live-video", "to-live"]
+            let ops = tools(kind)
+            return ops.filter { !niche.contains($0.id) } + ops.filter { niche.contains($0.id) }
         case .actions: return actions(kind)
         }
     }
