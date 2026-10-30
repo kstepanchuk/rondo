@@ -34,6 +34,11 @@ enum Images {
 
     /// Re-encodes the image into another container, keeping metadata.
     static func convert(_ src: URL, to dest: URL, type: UTType) throws {
+        if type.identifier == "public.avif", src.pathExtension.lowercased() != "svg" {
+            // ImageIO's direct AVIF write fails on current macOS; sips writes it fine.
+            try Tools.run("/usr/bin/sips", ["-s", "format", "public.avif", src.path, "--out", dest.path])
+            return
+        }
         if src.pathExtension.lowercased() == "svg" {
             // ImageIO can't read SVG; NSImage can. Small drawings are enlarged to stay sharp.
             guard let ns = NSImage(contentsOf: src), ns.size.width > 0 else {
