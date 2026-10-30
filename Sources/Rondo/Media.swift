@@ -36,7 +36,10 @@ enum Images {
     static func convert(_ src: URL, to dest: URL, type: UTType) throws {
         if type.identifier == "public.avif", src.pathExtension.lowercased() != "svg" {
             // ImageIO's direct AVIF write fails on current macOS; sips writes it fine.
-            try Tools.run("/usr/bin/sips", ["-s", "format", "public.avif", src.path, "--out", dest.path])
+            // sips can exit non-zero after writing a good file, so judge by the result.
+            _ = try? Tools.run("/usr/bin/sips", ["-s", "format", "public.avif", src.path, "--out", dest.path])
+            let size = (try? dest.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard size > 0 else { throw RondoError(L("Ошибка записи", "Write failed")) }
             return
         }
         if src.pathExtension.lowercased() == "svg" {
