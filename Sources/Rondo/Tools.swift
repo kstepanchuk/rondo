@@ -24,6 +24,10 @@ enum Tools {
     static var sevenZip: String? { find("7zz", "7z") }
     /// Google's WebP encoder (brew install webp); macOS can read WebP but not write it.
     static var cwebp: String? { find("cwebp") }
+    static var calibre: String? {
+        let app = "/Applications/calibre.app/Contents/MacOS/ebook-convert"
+        return FileManager.default.isExecutableFile(atPath: app) ? app : find("ebook-convert")
+    }
     /// LibreOffice's open-source headless converter (Homebrew cask: libreoffice).
     static var libreOffice: String? {
         if let executable = find("soffice") { return executable }
@@ -51,6 +55,16 @@ enum Tools {
     }
 
     /// Runs a process, throwing with its stderr on failure. Returns stdout.
+    private static let lock = NSLock()
+    private static var running: [Process] = []
+    private static var cancelled: Set<ObjectIdentifier> = []
+
+    /// Stops every external tool that is running; their operations end with RondoCancelled.
+    static func cancelAll() {
+        lock.lock(); defer { lock.unlock() }
+        for p in running { cancelled.insert(ObjectIdentifier(p)); p.terminate() }
+    }
+
     @discardableResult
     static func run(_ exe: String, _ args: [String], cwd: URL? = nil) throws -> String {
         let p = Process()
@@ -62,6 +76,7 @@ enum Tools {
         p.standardError = err
         p.standardInput = FileHandle.nullDevice
         try p.run()
+        lock.lock(); running.append(p); lock.unlock()
         // Drain stderr on another thread so neither pipe can fill up and deadlock the child.
         var e = Data()
         let errDone = DispatchSemaphore(value: 0)
@@ -69,6 +84,11 @@ enum Tools {
         let o = out.fileHandleForReading.readDataToEndOfFile()
         errDone.wait()
         p.waitUntilExit()
+        lock.lock()
+        running.removeAll { $0 === p }
+        let stopped = cancelled.remove(ObjectIdentifier(p)) != nil
+        lock.unlock()
+        if stopped { throw RondoCancelled() }
         if p.terminationStatus != 0 {
             let msg = String(decoding: e, as: UTF8.self)
                 .split(separator: "\n").suffix(3).joined(separator: "\n")
@@ -79,8 +99,13 @@ enum Tools {
 
     static func ffmpeg(_ args: [String]) throws {
         guard let ff = ffmpeg else { throw RondoError(L("Нужен ffmpeg: brew install ffmpeg", "ffmpeg required: brew install ffmpeg")) }
-        try run(ff, ["-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-                       "-protocol_whitelist", "file,pipe"] + args)
+        do {
+            try run(ff, ["-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+                           "-protocol_whitelist", "file,pipe"] + args)
+        } catch is RondoCancelled {
+            if let partial = args.last { try? FileManager.default.removeItem(atPath: partial) }
+            throw RondoCancelled()
+        }
     }
 
     static func osascript(_ source: String) throws -> String {

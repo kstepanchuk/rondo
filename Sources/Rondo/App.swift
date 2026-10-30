@@ -114,7 +114,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         app.run()
     }
 
+    @objc private func cancelJobs() { Tools.cancelAll() }
+
     func applicationDidFinishLaunching(_ note: Notification) {
+        EdgeDock.update()
         AppDelegate.shared = self
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         setBusy(false)
@@ -183,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         history.submenu = sub
         menu.addItem(history)
 
+        menu.addItem(withTitle: L("Отменить операции", "Cancel running jobs"), action: #selector(cancelJobs), keyEquivalent: "").target = self
         menu.addItem(withTitle: L("Папка результатов", "Output folder"), action: #selector(openOutput), keyEquivalent: "o").target = self
         menu.addItem(withTitle: L("Как пользоваться…", "Welcome tour…"), action: #selector(openTour), keyEquivalent: "").target = self
         menu.addItem(withTitle: L("Проверить обновления…", "Check for Updates…"), action: #selector(checkUpdates), keyEquivalent: "").target = self
@@ -276,6 +280,7 @@ struct SettingsView: View {
                         catch { launchAtLogin = !on }
                     }
                 Toggle(L("Показывать результат в Finder", "Reveal result in Finder"), isOn: $prefs.revealResult)
+                Toggle(L("Вкладка у края экрана", "Tab on the screen edge"), isOn: $prefs.edgeDock)
                 HStack {
                     Toggle(L("Частые операции — первыми", "Most-used operations first"), isOn: $prefs.learnOrder)
                     Spacer()

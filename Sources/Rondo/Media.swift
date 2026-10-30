@@ -34,6 +34,22 @@ enum Images {
 
     /// Re-encodes the image into another container, keeping metadata.
     static func convert(_ src: URL, to dest: URL, type: UTType) throws {
+        if src.pathExtension.lowercased() == "svg" {
+            // ImageIO can't read SVG; NSImage can. Small drawings are enlarged to stay sharp.
+            guard let ns = NSImage(contentsOf: src), ns.size.width > 0 else {
+                throw RondoError(L("Не удалось прочитать изображение", "Cannot read image"))
+            }
+            let scale = max(1, 2048 / max(ns.size.width, ns.size.height))
+            let rect = NSRect(x: 0, y: 0, width: ns.size.width * scale, height: ns.size.height * scale)
+            let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(rect.width), pixelsHigh: Int(rect.height), bitsPerSample: 8,
+                                          samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+            ns.draw(in: rect)
+            NSGraphicsContext.restoreGraphicsState()
+            guard let cg = bitmap.cgImage else { throw RondoError(L("Ошибка записи", "Write failed")) }
+            return try write(cg, to: dest, type: type)
+        }
         if type == .pdf {
             guard let ns = NSImage(contentsOf: src), let page = PDFPage(image: ns) else {
                 throw RondoError(L("Не удалось прочитать изображение", "Cannot read image"))

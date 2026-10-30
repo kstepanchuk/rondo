@@ -10,6 +10,16 @@ enum PhotoCrop {
         ("16:9", 16.0 / 9), ("3:2", 3.0 / 2),
     ]
 
+    /// The ratio last typed under "Own…", e.g. "7:5"; kept between crops.
+    static var customRatio: String {
+        get { UserDefaults.standard.string(forKey: "crop.customRatio") ?? "5:4" }
+        set { UserDefaults.standard.set(newValue, forKey: "crop.customRatio") }
+    }
+    static func ratio(_ s: String) -> CGFloat? {
+        let p = s.split(whereSeparator: { ":x×/ ".contains($0) }).compactMap { Double($0.replacingOccurrences(of: ",", with: ".")) }
+        return p.count == 2 && p[0] > 0 && p[1] > 0 ? CGFloat(p[0] / p[1]) : nil
+    }
+
     /// Upright, full-size image (orientation applied, RAW developed by ImageIO).
     static func upright(_ url: URL) throws -> CGImage {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -70,6 +80,7 @@ private final class PhotoCropWindow: NSWindowController, NSWindowDelegate {
     private let aspect = NSSegmentedControl()
     private let sizeSlider = NSSlider(value: 1, minValue: 0.2, maxValue: 1, target: nil, action: nil)
     private var completion: ((CGRect?) -> Void)?
+    private var custom = PhotoCrop.ratio(PhotoCrop.customRatio) ?? 1
 
     init(image: CGImage, title: String, completion: @escaping (CGRect?) -> Void) {
         self.image = image
@@ -90,13 +101,14 @@ private final class PhotoCropWindow: NSWindowController, NSWindowDelegate {
         imageView.imageScaling = .scaleProportionallyUpOrDown
         overlay.videoRect = { [weak self] in self?.imageRect() ?? .zero }
 
-        aspect.segmentCount = PhotoCrop.presets.count
+        aspect.segmentCount = PhotoCrop.presets.count + 1
+        aspect.setLabel(L("Своё…", "Own…"), forSegment: PhotoCrop.presets.count)
         for (i, p) in PhotoCrop.presets.enumerated() { aspect.setLabel(p.0, forSegment: i) }
         aspect.selectedSegment = 0
         aspect.target = self
-        aspect.action = #selector(changed)
+        aspect.action = #selector(changed(_:))
         sizeSlider.target = self
-        sizeSlider.action = #selector(changed)
+        sizeSlider.action = #selector(changed(_:))
         let sizeLabel = NSTextField(labelWithString: L("Размер", "Size"))
         let cancel = NSButton(title: L("Отмена", "Cancel"), target: self, action: #selector(cancelTapped))
         cancel.keyEquivalent = "\u{1b}"
@@ -128,7 +140,7 @@ private final class PhotoCropWindow: NSWindowController, NSWindowDelegate {
             cancel.trailingAnchor.constraint(equalTo: ok.leadingAnchor, constant: -8),
             cancel.centerYAnchor.constraint(equalTo: ok.centerYAnchor),
         ])
-        changed()
+        changed(nil)
     }
 
     /// Where the image is drawn inside the image view (aspect-fit), in overlay coordinates.
@@ -140,8 +152,19 @@ private final class PhotoCropWindow: NSWindowController, NSWindowDelegate {
         return CGRect(x: b.midX - w / 2, y: b.midY - h / 2, width: w, height: h)
     }
 
-    @objc private func changed() {
-        overlay.setAspect(PhotoCrop.presets[aspect.selectedSegment].1, scale: sizeSlider.doubleValue)
+    @objc private func changed(_ sender: Any? = nil) {
+        var value: CGFloat = custom
+        if aspect.selectedSegment < PhotoCrop.presets.count {
+            value = PhotoCrop.presets[aspect.selectedSegment].1
+        } else if (sender as? NSSegmentedControl) != nil,
+                  let typed = Ask.text(L("Своё соотношение", "Custom ratio"), L("Ширина:высота", "Width:height"),
+                                       placeholder: "5:4", initial: PhotoCrop.customRatio),
+                  let r = PhotoCrop.ratio(typed) {
+            PhotoCrop.customRatio = typed
+            custom = r
+            value = r
+        }
+        overlay.setAspect(value, scale: sizeSlider.doubleValue)
     }
 
     func show() {

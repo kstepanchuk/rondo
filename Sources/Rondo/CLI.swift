@@ -7,7 +7,7 @@ import AppKit
 ///   rondo run img-half photo.png        run any operation by id
 ///   rondo formats                       what each file kind can become
 enum CLI {
-    static let commands: Set<String> = ["convert", "list", "run", "formats", "info", "pages", "watermark", "tags", "icon", "help", "--help", "-h", "--version"]
+    static let commands: Set<String> = ["doctor", "studio-test", "convert", "list", "run", "formats", "info", "pages", "watermark", "tags", "icon", "help", "--help", "-h", "--version"]
 
     static func isInvocation(_ args: [String]) -> Bool {
         args.count > 1 && commands.contains(args[1])
@@ -27,6 +27,11 @@ enum CLI {
                 case "list": try list(rest)
                 case "run": try runOp(rest)
                 case "formats": formats()
+                case "doctor": print(Studio.doctor())
+                case "studio-test":
+                    let f = URL(fileURLWithPath: rest[0])
+                    try Studio.apply(Studio.Edit(width: 100, height: nil, turns: 1, ext: "png"), f, to: f.deletingLastPathComponent().appendingPathComponent("rot.png"))
+                    try Studio.obscure(f, rects: [CGRect(x: 0, y: 0, width: 0.5, height: 0.5)], blur: false, to: f.deletingLastPathComponent().appendingPathComponent("mos.png"))
                 case "pages":
                     // rondo pages keep|delete "1-3,5" file.pdf…
                     guard rest.count >= 3, ["keep", "delete"].contains(rest[0]) else { throw RondoError(usage) }

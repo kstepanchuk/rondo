@@ -125,6 +125,7 @@ rondo info photo.CR3                 # camera, lens, exposure, codecs, pages…
 - **Video** ¹: **fit under 8 / 25 MB** (Discord, mail), **trim and crop** (16:9, 9:16, 1:1, 4:5) in a QuickTime-style editor, compress, mute, first frame, extract subtitles, vertical **9:16** for Reels and Shorts, **720p, rotate, 2× speed**, transcribe speech.
 - **Audio** ¹: **tags and cover art**, **trim**, mono, normalize loudness, remove silence, transcribe speech.
 - **Text**: **to UTF-8** from Windows-1251, KOI8-R, DOS-866, UTF-16 (TXT, CSV, SRT, MD, JSON…).
+- **Pictures**: **edit window** (size, format, rotation), **pixelate / blur** with face detection, crop at your own ratio, **Live / Motion Photo → video**, video → Live Photo (experimental).
 - **Several files**: merge into one PDF, collage, **join videos or audio** into one file.
 - Compressing shows the savings: `1.2 MB → 340 KB (−72 %)`.
 
@@ -141,7 +142,7 @@ ZIP, AirDrop, **Send to phone** (QR code, local Wi-Fi, 5–30 min), **custom ico
 
 </details>
 
-Also: **Undo** and drag-out right in the result notification, hints in the wheel's hub, a file card under the wheel, the wheel learns your most-used order, and a welcome tour.
+Also: **your own presets** on the wheel, **cancel** long jobs from the notification or menu, an optional **tab on the screen edge**, `rondo doctor`, SVG input, MOBI / AZW3 / FB2 through calibre, **Undo** and drag-out right in the result notification, hints in the wheel's hub, a file card under the wheel, the wheel learns your most-used order, and a welcome tour.
 
 <sub>¹ ffmpeg · ² pandoc · ³ Microsoft Office or Keynote · ⁴ sevenzip · ⁵ webp (cwebp)</sub>
 

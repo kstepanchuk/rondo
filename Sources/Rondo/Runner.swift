@@ -22,9 +22,18 @@ enum Runner {
         busy += 1
         Usage.record(op.id, kinds: urls.map(Kind.of))
         let ring = op.interactive ? nil : point.map(ProgressRing.init(at:))
+        var running = true
+        if !op.interactive {
+            // Long job: offer to stop it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                guard running else { return }
+                Toast.show(op.title, sub: L("Идёт работа. Нажмите, чтобы отменить", "Working. Click to cancel")) { Tools.cancelAll() }
+            }
+        }
         queue.async {
             let result = Result { try op.perform(urls) }
             DispatchQueue.main.async {
+                running = false
                 busy -= 1
                 if case .success(let outputs) = result {
                     NotificationCenter.default.post(name: Runner.finished, object: nil, userInfo: ["inputs": urls, "outputs": outputs])
@@ -50,6 +59,8 @@ enum Runner {
                         NSWorkspace.shared.activateFileViewerSelecting(outputs)
                     }
                     if Prefs.shared.revealResult { NSWorkspace.shared.activateFileViewerSelecting(outputs) }
+                case .failure(is RondoCancelled):
+                    Toast.show(op.title, sub: L("Отменено", "Cancelled"))
                 case .failure(let error):
                     NSSound.beep()
                     Toast.show(L("Ошибка", "Error") + " · " + op.title, sub: error.localizedDescription, error: true)

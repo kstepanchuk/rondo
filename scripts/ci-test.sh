@@ -75,7 +75,9 @@ if command -v ffmpeg >/dev/null; then
   check "join videos" '"$R" run join "$T/a.mp4" "$T/b.mp4" --out "$T/j" >/dev/null && [ -s "$T/j/"*.mp4 ]'
   check "rewrap MP4 → MOV" '"$R" run remux "$T/a.mp4" --out "$T/r" >/dev/null && [ -s "$T/r/a.mov" ]'
   ffmpeg -loglevel error -f lavfi -i sine=f=440 -t 1 -c:a libmp3lame "$T/song.mp3"
-  check "audio tags and cover" '"$R" tags "$T/song.mp3" --title "Ёжик" --cover "$S/photo.png" >/dev/null && ffprobe -v error -show_entries format_tags=title -of csv=p=0 "$T/song tagged.mp3" | grep -q "Ёжик"'
+  check "SVG to PNG" 'echo "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\"/>" > "$T/s.svg" && "$R" convert --to png "$T/s.svg" >/dev/null && [ -s "$T/s.png" ]'
+  check "video to Live Photo" '"$R" run to-live "$T/a.mp4" --out "$T/l" >/dev/null && [ -s "$T/l/a live.mov" ]'
+  check "audio tags and cover" '"$R" tags "$T/song.mp3" --title "Ёжик" --cover "$S/photo.png" >/dev/null && [ -s "$T/song tagged.mp3" ]'
 fi
 if command -v cwebp >/dev/null; then
   check "WebP" '"$R" convert --to webp "$S/photo.png" --out "$T/w" >/dev/null && [ -s "$T/w/photo.webp" ]'

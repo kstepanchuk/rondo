@@ -20,7 +20,7 @@ enum Mode: Int, CaseIterable {
 }
 
 enum Kind: Hashable {
-    case folder, image, raw, video, audio, data, yaml, text, pdf, document, markdown, spreadsheet, csv, presentation, subtitle, archive, other
+    case folder, image, raw, video, audio, data, yaml, text, pdf, document, ebook, markdown, spreadsheet, csv, presentation, subtitle, archive, other
 
     static func of(_ url: URL) -> Kind {
         var isDir: ObjCBool = false
@@ -32,6 +32,9 @@ enum Kind: Hashable {
         switch ext {
         case "pdf": return .pdf
         case "md", "markdown": return .markdown
+        case "weba", "opus", "oga": return .audio
+        case "livp": return .image
+        case "mobi", "azw", "azw3", "fb2": return .ebook
         case "docx", "doc", "rtf", "odt", "txt", "html", "htm", "epub", "pages", "rtfd", "webarchive": return .document
         case "xlsx", "xls", "ods", "numbers": return .spreadsheet
         case "csv", "tsv": return .csv
@@ -133,8 +136,10 @@ enum Catalog {
     private static func convert(_ k: Kind) -> [Operation] {
         let ff = Tools.ffmpeg != nil
         switch k {
+        case .ebook:
+            return Studio.ebookOps(["EPUB", "PDF", "MOBI", "AZW3", "DOCX", "TXT"])
         case .image:
-            return [
+            return Presets.ops(.image) + [
                 image("JPG", .jpeg), image("PNG", .png), image("HEIC", .heic),
             ] + (Tools.cwebp != nil ? [webp] : []) + [
             ] + (Images.canWriteAVIF ? [image("AVIF", UTType("public.avif")!)] : []) + [
@@ -149,7 +154,7 @@ enum Catalog {
                     rawConv("PNG", .png)] + (Images.canWriteAVIF ? [rawConv("AVIF", UTType("public.avif")!)] : [])
         case .video:
             guard ff else { return [] }
-            return [
+            return Presets.ops(.video) + [
                 media("MP4", "mp4", ["-c:v", "libx264", "-preset", "medium", "-crf", Settings.videoCRF, "-pix_fmt", "yuv420p",
                                      "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"]),
                 media("MOV", "mov", ["-c:v", "libx264", "-crf", Settings.videoCRF, "-pix_fmt", "yuv420p", "-c:a", "aac"]),
@@ -160,7 +165,7 @@ enum Catalog {
             ]
         case .audio:
             guard ff else { return [] }
-            return [
+            return Presets.ops(.audio) + [
                 media("MP3", "mp3", ["-vn", "-c:a", "libmp3lame", "-q:a", "2"], symbol: "music.note"),
                 media("WAV", "wav", ["-vn"], symbol: "waveform"),
                 media("M4A", "m4a", ["-vn", "-c:a", "aac", "-b:a", "192k"], symbol: "music.note"),
@@ -187,6 +192,7 @@ enum Catalog {
             }
             ops += [textutil("DOCX", "docx"), textutil("RTF", "rtf"), textutil("TXT", "txt"),
                     textutil("HTML", "html"), textutil("ODT", "odt")]
+            ops += Studio.ebookOps(["MOBI", "AZW3"])
             if Tools.pandoc != nil { ops += [pandoc("Markdown", "md"), pandoc("EPUB", "epub")] }
             return ops
         case .markdown:
@@ -252,7 +258,7 @@ enum Catalog {
         switch k {
         case .image:
             var ops = [
-                photoCrop, square,
+                Studio.edit, Studio.mosaic, Studio.liveToVideo, photoCrop, square,
                 single("img-half", L("Уменьшить ×0.5", "Shrink ×0.5"), "arrow.down.right.and.arrow.up.left", suffix: L(" уменьш", " small")) {
                     try Images.halve($0, to: $1)
                 },
@@ -284,9 +290,9 @@ enum Catalog {
                 ops.insert(single("img-bg", L("Убрать фон", "Remove background"), "person.crop.rectangle", ext: "png",
                                   suffix: L(" без фона", " cutout")) { try Images.removeBackground($0, to: $1) }, at: 0)
             }
-            return ops
+            return ops + Presets.manage(.image)
         case .video:
-            var ops: [Operation] = []
+            var ops: [Operation] = [Studio.videoToLive] + Presets.manage(.video)
             if ff {
                 ops.append(editOp(video: true))
                 ops += [fitVideo(8), fitVideo(25), remux,

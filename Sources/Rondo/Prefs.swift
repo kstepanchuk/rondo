@@ -26,6 +26,10 @@ final class Prefs: ObservableObject {
         didSet { d.set(docEngine.rawValue, forKey: "docEngine") }
     }
     /// Move the operations you use most to the front of the wheel.
+    /// A slim tab on the right screen edge that opens the wheel for dragged files.
+    @Published var edgeDock: Bool {
+        didSet { d.set(edgeDock, forKey: "edgeDock"); EdgeDock.update() }
+    }
     @Published var learnOrder: Bool {
         didSet { d.set(learnOrder, forKey: "learnOrder") }
     }
@@ -40,6 +44,7 @@ final class Prefs: ObservableObject {
         saveNextToSource = d.object(forKey: "saveNextToSource") as? Bool ?? true
         docEngine = DocEngine(rawValue: d.string(forKey: "docEngine") ?? "") ?? .auto
         learnOrder = d.object(forKey: "learnOrder") as? Bool ?? true
+        edgeDock = d.bool(forKey: "edgeDock")
         history = d.stringArray(forKey: "history") ?? []
     }
 
