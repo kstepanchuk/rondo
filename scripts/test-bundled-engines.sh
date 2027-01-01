@@ -4,7 +4,8 @@ set -euo pipefail
 APP="$(cd "${1:?Usage: test-bundled-engines.sh /path/to/Rondo.app}" && pwd)"
 E="$APP/Contents/Helpers/RondoEngines"
 R="$APP/Contents/MacOS/Rondo"
-[ -s "$E/manifest.json" ]
+P="$APP/Contents/Resources/RondoEngineProvenance"
+[ -s "$P/manifest.json" ]
 # Deliberately exclude all third-party executable locations. The test scripts use
 # explicit bundled paths; Rondo is expected to resolve the same bundled paths.
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -15,9 +16,9 @@ export HOME="$T/home" CALIBRE_CONFIG_DIRECTORY="$T/calibre"
 export CFFIXED_USER_HOME="$T/home"
 cd "$T"
 # Verify manifest integrity and avoid treating absent engine files as passing tests.
-/usr/bin/python3 - "$E" <<'PY'
+/usr/bin/python3 - "$E" "$P" <<'PY'
 import hashlib,json,pathlib,sys
-root=pathlib.Path(sys.argv[1]); m=json.loads((root/'manifest.json').read_text())
+root=pathlib.Path(sys.argv[1]); m=json.loads((pathlib.Path(sys.argv[2])/'manifest.json').read_text())
 assert m['architecture']=='arm64'
 assert not m['missing'], m['missing']
 for f in m['files']:

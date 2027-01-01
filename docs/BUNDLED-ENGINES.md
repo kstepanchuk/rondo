@@ -33,7 +33,7 @@ codesign --verify --deep --strict dist/Rondo.app
 scripts/test-bundled-engines.sh dist/Rondo.app
 ```
 
-The bundled `manifest.json` documents exact file hashes, originating tool
+The bundled `Contents/Resources/RondoEngineProvenance/manifest.json` documents exact file hashes, originating tool
 versions, recipe/receipt hashes, and the maximum observed minimum macOS
 version (Mach-O CLI executables/libraries and vendor app entry points/Info.plist).
 Set the experimental app's `LSMinimumSystemVersion` to at least that value.
@@ -53,7 +53,7 @@ These artifacts are **private local tests only**, not distributable release
 assets. FFmpeg here is GPL-3.0-or-later (includes GPL x264/x265); pandoc is
 GPL-2.0-or-later, 7-Zip includes LGPL/other licenses, calibre is GPL and
 LibreOffice has MPL plus numerous third-party components. Homebrew recipes,
-installation receipts, available notices and SBOMs are copied per formula for
+installation receipts, available notices and SBOMs are copied per formula into `Contents/Resources/RondoEngineProvenance/licenses` for
 reproducibility; these do **not** substitute for complete corresponding source
 or rights to redistribute the actual binaries. Do not upload a DMG built by
 this script or tag it as a GitHub Release. Before public distribution, audit

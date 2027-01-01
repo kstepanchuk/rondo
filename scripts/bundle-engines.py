@@ -78,16 +78,18 @@ def rpaths(path):
 
 
 class Bundler:
-    def __init__(self, base, cellar):
+    def __init__(self, base, provenance, cellar):
         self.base = base
+        self.provenance = provenance
         self.cellar = cellar.resolve()
         self.copies = {}
         self.names = {}
         self.files = []
         self.formulas = {}
         self.min_version = "0.0"
-        for name in ("bin", "lib", "apps", "licenses"):
+        for name in ("bin", "lib", "apps"):
             (base / name).mkdir()
+        (provenance / "licenses").mkdir()
 
     def add_minos(self, path):
         value = minos(path)
@@ -108,7 +110,7 @@ class Bundler:
         if key in self.formulas:
             return key
         source = self.cellar / name / version
-        dest = self.base / "licenses" / key
+        dest = self.provenance / "licenses" / key
         dest.mkdir()
         receipt = source / "INSTALL_RECEIPT.json"
         if not receipt.is_file():
@@ -128,7 +130,7 @@ class Bundler:
                     shutil.copytree(item, dest / item.name, symlinks=True)
         # Formula/receipt and SBOM are provenance, not corresponding-source compliance.
         self.formulas[key] = {"name": name, "version": version,
-                              "formula_recipe": str((dest / rb[0].name).relative_to(self.base)),
+                              "formula_recipe": str((dest / rb[0].name).relative_to(self.provenance)),
                               "recipe_sha256": sha(rb[0]), "receipt_sha256": sha(receipt)}
         return key
 
@@ -262,13 +264,18 @@ def main():
         p.error("both pinned DMGs are required unless --allow-missing-apps is explicitly set")
     parent = app / "Contents/Helpers"
     parent.mkdir(exist_ok=True)
+    resources = app / "Contents/Resources"
+    resources.mkdir(exist_ok=True)
+    prov_dest = resources / "RondoEngineProvenance"
     dest = parent / "RondoEngines"
-    if dest.exists() or dest.is_symlink():
+    if dest.exists() or dest.is_symlink() or prov_dest.exists() or prov_dest.is_symlink():
         p.error("engine bundle already exists; start with a clean app build")
     with tempfile.TemporaryDirectory(prefix=".engines-stage-", dir=parent) as tmp:
         stage = Path(tmp) / "RondoEngines"
         stage.mkdir()
-        b = Bundler(stage, Path(run(args.brew, "--cellar").strip()))
+        provenance = Path(tmp) / "RondoEngineProvenance"
+        provenance.mkdir()
+        b = Bundler(stage, provenance, Path(run(args.brew, "--cellar").strip()))
         b.cli(args.brew)
         apps = {}
         missing = []
@@ -281,14 +288,20 @@ def main():
                     "redistribution": "LOCAL TEST ONLY — corresponding source and redistribution rights not yet audited",
                     "files": sorted(b.files, key=lambda x:x["path"]), "formulas": b.formulas,
                     "apps": apps, "missing": missing}
-        (stage / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
-        (stage / "licenses/README.txt").write_text(
+        (provenance / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+        (provenance / "licenses/README.txt").write_text(
             "PRIVATE LOCAL TEST BUILD. Do not redistribute.\n"
             "The copied Homebrew recipes, receipts, SBOMs and available notices are provenance, not a complete corresponding source package. "
             "Before any public release supply the matching complete source, downstream build/patch scripts, required notices and relinking rights for all redistributed components. "
             "Vendor LibreOffice/calibre bundles are unmodified and retain their original notices; their corresponding source and third-party components still require independent review.\n"
             "Apple system frameworks, Microsoft Office and Keynote are not redistributed.\n")
         stage.rename(dest)
+        try:
+            provenance.rename(prov_dest)
+        except BaseException:
+            stage = Path(tmp) / "RondoEngines"
+            dest.rename(stage)
+            raise
     print(f"Bundled {len(b.files)} ARM64 CLI objects; macOS >= {b.min_version}; apps={list(apps)}; missing={missing}")
 
 

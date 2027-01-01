@@ -18,7 +18,8 @@ enum Tools {
                 .appendingPathComponent("Helpers/RondoEngines", isDirectory: true),
         ]
         return candidates.first {
-            FileManager.default.fileExists(atPath: $0.appendingPathComponent("manifest.json").path)
+            FileManager.default.fileExists(atPath: $0.deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("Resources/RondoEngineProvenance/manifest.json").path)
         }
     }
 
