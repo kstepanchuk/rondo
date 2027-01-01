@@ -1,5 +1,4 @@
 import AppKit
-import CoreServices
 import SwiftUI
 
 /// Watch folders: new files that land in a folder are processed automatically,
@@ -12,11 +11,22 @@ struct WatchRule: Codable, Identifiable, Hashable {
 
     static let actions: [(String, String)] = [
         ("jpg", "→ JPG"), ("png", "→ PNG"), ("heic", "→ HEIC"), ("pdf", "→ PDF"), ("mp4", "→ MP4"),
-        ("mp3", "→ MP3"), ("docx", "→ DOCX"), ("utf8", L("В UTF-8", "To UTF-8")), ("compress", L("Сжать", "Compress")),
+        ("mp3", "→ MP3"), ("docx", "→ DOCX"), ("json", "→ JSON"), ("yaml", "→ YAML"),
+        ("csv", "→ CSV"), ("vtt", "→ VTT"), ("srt", "→ SRT"), ("utf8", L("В UTF-8", "To UTF-8")), ("compress", L("Сжать", "Compress")),
     ]
 
     var folder: URL { URL(fileURLWithPath: path, isDirectory: true) }
-    var outputFolder: URL { folder.appendingPathComponent(L("Готово", "Done"), isDirectory: true) }
+    var outputFolder: URL {
+        // Keep the historical folder if it already exists, otherwise use a stable
+        // locale-independent name so toggling language cannot change a queue destination.
+        let done = folder.appendingPathComponent("Done", isDirectory: true)
+        let old = folder.appendingPathComponent("Готово", isDirectory: true)
+        var directory: ObjCBool = false
+        if !FileManager.default.fileExists(atPath: done.path),
+           FileManager.default.fileExists(atPath: old.path, isDirectory: &directory), directory.boolValue { return old }
+        return done
+    }
+    var queueKey: String { id.uuidString + "|" + folder.resolvingSymlinksInPath().standardizedFileURL.path + "|" + action }
 
     func operation(for kind: Kind) -> Operation? {
         switch action {
@@ -31,95 +41,102 @@ struct WatchRule: Codable, Identifiable, Hashable {
 final class WatchFolders: ObservableObject {
     static let shared = WatchFolders()
     @Published var rules: [WatchRule] = [] {
-        didSet { save(); restart() }
+        didSet { if persisted { save() }; restart() }
     }
-    private var stream: FSEventStreamRef?
-    private var seen: [String: Int64] = [:]       // path → size at first sight, to wait until a copy finishes
-    private var done = Set<String>()              // processed paths, never touch twice
-
+    private var timer: Timer?
+    private var observations: [String: [String: Observation]] = [:]
+    private var active = false
+    private var persisted = true
+    private let queue = DurableQueue.shared
+    private struct Observation { let version: QueueFileVersion; let firstSeen: Date }
     private init() {
         if let d = UserDefaults.standard.data(forKey: "watchRules"),
            let r = try? JSONDecoder().decode([WatchRule].self, from: d) { rules = r }
     }
 
-    private func save() {
-        UserDefaults.standard.set(try? JSONEncoder().encode(rules), forKey: "watchRules")
+    private func save() { UserDefaults.standard.set(try? JSONEncoder().encode(rules), forKey: "watchRules") }
+    func start() { active = true; restart() }
+    /// Test entry point does not change user's actual watch rules or queue journal.
+    func startTest(_ rule: WatchRule, directory: URL) {
+        persisted = false; rules = [rule]
+        queue.start(directory: directory); start()
     }
-
-    func start() { restart() }
+    func stopTest() { timer?.invalidate(); timer = nil; active = false; queue.stop() }
 
     private func restart() {
-        if let s = stream { FSEventStreamStop(s); FSEventStreamInvalidate(s); FSEventStreamRelease(s); stream = nil }
-        let paths = rules.map(\.path).filter { FileManager.default.fileExists(atPath: $0) }
-        guard !paths.isEmpty else { return }
-        // Files already there when watching starts are not processed.
-        for r in rules { for f in files(in: r.folder) { done.insert(f.path) } }
-        var ctx = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
-                                       retain: nil, release: nil, copyDescription: nil)
-        let cb: FSEventStreamCallback = { _, info, _, _, _, _ in
-            guard let info else { return }
-            let me = Unmanaged<WatchFolders>.fromOpaque(info).takeUnretainedValue()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { me.scan() }
-        }
-        stream = FSEventStreamCreate(nil, cb, &ctx, paths as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
-                                     0.5, FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer))
-        if let stream {
-            FSEventStreamSetDispatchQueue(stream, DispatchQueue.main)
-            FSEventStreamStart(stream)
-        }
+        timer?.invalidate(); timer = nil
+        observations.removeAll()
+        guard active && !rules.isEmpty else { return }
+        if queue.ledger == nil { queue.start() }
+        scan()
+        // Periodic scan catches offline changes, dropped events, and writes that don't
+        // change directory metadata. It schedules only one settling timer, not one per file.
+        let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in self?.scan() }
+        RunLoop.main.add(t, forMode: .common); timer = t
     }
 
-    private func files(in folder: URL) -> [URL] {
-        ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
-                                                       options: [.skipsHiddenFiles])) ?? [])
-            .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
+    private func files(in folder: URL) -> [String: QueueFileVersion]? {
+        guard let items = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil,
+                                                                        options: [.skipsHiddenFiles]) else { return nil }
+        return Dictionary(uniqueKeysWithValues: items.compactMap { file in
+            let path = file.standardizedFileURL.path
+            return QueueFileVersion.read(path).map { (path, $0) }
+        })
     }
 
-    /// Picks up files whose size stopped changing since the last look, then processes them.
+    private static func contains(_ parent: URL, _ item: URL) -> Bool {
+        let p = parent.resolvingSymlinksInPath().standardizedFileURL.path
+        let i = item.resolvingSymlinksInPath().standardizedFileURL.path
+        return i == p || i.hasPrefix(p.hasSuffix("/") ? p : p + "/")
+    }
+
     private func scan() {
+        guard let ledger = queue.ledger else { return }
+        let now = Date()
+        // A watch rule on somebody else's Done folder would otherwise loop.
+        // Exclude both historical localized names, and never scan a stage folder.
+        let outputRoots = rules.flatMap { rule in
+            [rule.folder.appendingPathComponent("Done", isDirectory: true),
+             rule.folder.appendingPathComponent("Готово", isDirectory: true)]
+        } + [FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].appendingPathComponent("Rondo", isDirectory: true)]
         for rule in rules {
-            for f in files(in: rule.folder) where !done.contains(f.path) {
-                let size = (try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? -1
-                if let prev = seen[f.path], prev == size, size > 0 {
-                    seen[f.path] = nil
-                    done.insert(f.path)
-                    process(f, rule)
-                } else {
-                    seen[f.path] = size
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.scan() }
+            let folder = rule.folder.resolvingSymlinksInPath()
+            guard !outputRoots.contains(where: { Self.contains($0, folder) }),
+                  !folder.pathComponents.contains(where: { $0.hasPrefix(".rondo-stage-") }),
+                  let entries = files(in: folder) else { continue }
+            let key = rule.queueKey
+            let snapshot = ledger.snapshot()
+            if snapshot.watchBaselines[key] == nil {
+                // Initial content is a baseline only once, per rule version.
+                do { try ledger.setBaseline(key, files: entries) } catch { queue.report(error) }
+                continue
+            }
+            var observationsForRule = observations[key] ?? [:]
+            observationsForRule = observationsForRule.filter { entries[$0.key] == $0.value.version }
+            let baseline = snapshot.watchBaselines[key] ?? [:]
+            for (path, version) in entries {
+                guard baseline[path] != version,
+                      !ledger.wasProduced(path, version: version),
+                      !snapshot.jobs.contains(where: { $0.watchKey == key && $0.sourcePath == path && $0.sourceVersion == version }) else {
+                    observationsForRule[path] = nil; continue
+                }
+                if let observed = observationsForRule[path], observed.version == version,
+                   now.timeIntervalSince(observed.firstSeen) >= 2.0 {
+                    let file = URL(fileURLWithPath: path)
+                    // Revalidate after the settling period, before persisting the exact
+                    // version in the queue; executor repeats the check before/after work.
+                    guard QueueFileVersion.read(path) == version else { observationsForRule[path] = nil; continue }
+                    do {
+                        try queue.submitWatch(key: key, file: file, version: version, rule: rule, op: rule.operation(for: Kind.of(file)))
+                        observationsForRule[path] = nil
+                    } catch { queue.report(error); return }
+                } else if observationsForRule[path] == nil {
+                    observationsForRule[path] = Observation(version: version, firstSeen: now)
                 }
             }
+            observations[key] = observationsForRule
         }
     }
-
-    private func process(_ file: URL, _ rule: WatchRule) {
-        guard let op = rule.operation(for: Kind.of(file)) else { return }   // not this rule's kind of file
-        DispatchQueue.global(qos: .utility).async {
-            do {
-                try FileManager.default.createDirectory(at: rule.outputFolder, withIntermediateDirectories: true)
-                let tmp = Paths.temp()
-                defer { try? FileManager.default.removeItem(at: tmp) }
-                // Produce into a private folder, then move into "Done" (Paths.overrideOutput is global).
-                let produced: [URL] = try Self.lock.withLock {
-                    Paths.overrideOutput = tmp
-                    defer { Paths.overrideOutput = nil }
-                    return try op.perform([file])
-                }
-                for p in produced {
-                    let d = Paths.unique(rule.outputFolder, p.deletingPathExtension().lastPathComponent, p.pathExtension)
-                    try FileManager.default.moveItem(at: p, to: d)
-                    DispatchQueue.main.async { Prefs.shared.remember(d) }
-                }
-            } catch {
-                DispatchQueue.main.async {
-                    Toast.show(L("Папка «\(rule.folder.lastPathComponent)»", "Folder “\(rule.folder.lastPathComponent)”"),
-                               sub: "\(file.lastPathComponent): \(error.localizedDescription)", error: true)
-                }
-            }
-        }
-    }
-
-    private static let lock = NSLock()
 
     func addRule() {
         let p = NSOpenPanel()
@@ -129,9 +146,10 @@ final class WatchFolders: ObservableObject {
         p.prompt = L("Наблюдать", "Watch")
         NSApp.activate(ignoringOtherApps: true)
         guard p.runModal() == .OK, let url = p.url else { return }
-        rules.append(WatchRule(path: url.path, action: "jpg"))
+        rules.append(WatchRule(path: url.standardizedFileURL.path, action: "jpg"))
     }
 }
+
 
 struct WatchFoldersSection: View {
     @ObservedObject private var w = WatchFolders.shared
@@ -156,8 +174,8 @@ struct WatchFoldersSection: View {
         } header: {
             Text(L("Папки-наблюдатели", "Watch folders"))
         } footer: {
-            Text(L("Новые файлы в этих папках обрабатываются сами, результат — в подпапке «Готово».",
-                   "New files in these folders are processed automatically; results go to a “Done” subfolder."))
+            Text(L("Новые и изменённые файлы после остановки записи добавляются в очередь. Результат — в подпапке Done (или существующей «Готово»).",
+                   "New and changed files enter the queue after settling. Results go to the Done subfolder."))
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

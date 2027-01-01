@@ -130,7 +130,16 @@ enum Paths {
     /// Where results for `src` go: its own folder when that setting is on and the
     /// folder is writable (not a mounted DMG etc.), otherwise ~/Downloads/Rondo.
     /// Set by the command line's --out.
-    static var overrideOutput: URL?
+    // Scoped to the synchronous operation thread, not a process-global setting.
+    // Watch jobs and Shortcuts can no longer redirect unrelated concurrent outputs.
+    private static let overrideKey = "rondo.outputOverride"
+    static var overrideOutput: URL? {
+        get { Thread.current.threadDictionary[overrideKey] as? URL }
+        set {
+            if let newValue { Thread.current.threadDictionary[overrideKey] = newValue }
+            else { Thread.current.threadDictionary.removeObject(forKey: overrideKey) }
+        }
+    }
 
     static func dir(for src: URL?) -> URL {
         if let overrideOutput { return overrideOutput }

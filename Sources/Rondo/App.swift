@@ -10,10 +10,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let drag = DragWatcher.shared
     private let hotKey = HotKey()
     private var settingsWindow: NSWindow?
+    private var queueWindow: NSWindow?
 
     static func main() {
         let args = CommandLine.arguments
         if CLI.isInvocation(args) { CLI.run(args) }
+        if let i = args.firstIndex(of: "--queue-crash-test"), i + 2 < args.count {
+            do { try QueueTests.crashFixture(URL(fileURLWithPath: args[i + 1], isDirectory: true), point: args[i + 2]); exit(0) }
+            catch { print("FAIL queue crash: \(error.localizedDescription)"); exit(1) }
+        }
+        if let i = args.firstIndex(of: "--queue-test"), i + 1 < args.count {
+            do { try QueueTests.run(URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
+            catch { print("FAIL queue: \(error.localizedDescription)"); exit(1) }
+        }
+        if let i = args.firstIndex(of: "--queue-run-test"), i + 2 < args.count {
+            _ = NSApplication.shared
+            let root = URL(fileURLWithPath: args[i + 1], isDirectory: true)
+            let files = args.dropFirst(i + 2).map { URL(fileURLWithPath: $0) }
+            let queue = DurableQueue.shared
+            queue.start(directory: root)
+            guard !files.isEmpty, let op = DurableQueue.operation("d-json", for: files[0]) else { exit(2) }
+            Runner.run(op, files)
+            let until = Date().addingTimeInterval(40)
+            while Date() < until && queue.jobs.contains(where: { !$0.phase.terminal }) {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            }
+            for job in queue.jobs { print("\(job.phase.rawValue): \(job.sourcePath) -> \(job.outputPath ?? job.note ?? "")") }
+            let ok = queue.jobs.count == files.count && queue.jobs.allSatisfy { $0.phase == .succeeded }
+            queue.stop(); exit(ok ? 0 : 1)
+        }
         if let i = args.firstIndex(of: "--self-test"), i + 1 < args.count {
             return SelfTest.run(dir: URL(fileURLWithPath: args[i + 1]), office: args.contains("--office"), ci: args.contains("--ci"))
         }
@@ -26,11 +51,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             exit(0)
         }
         if let i = args.firstIndex(of: "--watch-test"), i + 3 < args.count {
-            // Watches <dir> with <action> for <seconds>, for testing (rules go to this binary's defaults).
+            // Isolated fixture root only; no modification to user settings or real queue.
             _ = NSApplication.shared
-            WatchFolders.shared.rules = [WatchRule(path: args[i + 1], action: args[i + 2])]
+            let folder = URL(fileURLWithPath: args[i + 1], isDirectory: true)
+            let directory = folder.appendingPathComponent(".rondo-test-queue", isDirectory: true)
+            let id = UUID(uuidString: "4B242667-46C9-49D9-A685-52FB0CF673A7")!
+            WatchFolders.shared.startTest(WatchRule(id: id, path: folder.path, action: args[i + 2]), directory: directory)
             RunLoop.main.run(until: Date().addingTimeInterval(Double(args[i + 3]) ?? 10))
-            WatchFolders.shared.rules = []
+            WatchFolders.shared.stopTest()
             exit(0)
         }
         if let i = args.firstIndex(of: "--arena-deck"), i + 1 < args.count {
@@ -114,7 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         app.run()
     }
 
-    @objc private func cancelJobs() { Tools.cancelAll() }
+    @objc private func cancelJobs() { DurableQueue.shared.cancel(); Tools.cancelAll() }
 
     func applicationDidFinishLaunching(_ note: Notification) {
         EdgeDock.update()
@@ -126,6 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
 
         UserShortcuts.refresh()
+        DurableQueue.shared.start()
         WatchFolders.shared.start()
         Updater.checkInBackgroundIfDue()
         drag.start()
@@ -186,6 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         history.submenu = sub
         menu.addItem(history)
 
+        menu.addItem(withTitle: L("Очередь…", "Queue…"), action: #selector(openQueue), keyEquivalent: "").target = self
         menu.addItem(withTitle: L("Отменить операции", "Cancel running jobs"), action: #selector(cancelJobs), keyEquivalent: "").target = self
         menu.addItem(withTitle: L("Папка результатов", "Output folder"), action: #selector(openOutput), keyEquivalent: "o").target = self
         menu.addItem(withTitle: L("Как пользоваться…", "Welcome tour…"), action: #selector(openTour), keyEquivalent: "").target = self
@@ -207,6 +237,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func clearHistory() { Prefs.shared.history = [] }
 
     @objc private func openOutput() { NSWorkspace.shared.open(Paths.output) }
+
+    @objc func openQueue() {
+        DurableQueue.shared.start()
+        if queueWindow == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 650, height: 440),
+                             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+            w.title = L("Очередь Rondo", "Rondo queue")
+            w.isReleasedWhenClosed = false
+            w.contentView = NSHostingView(rootView: QueueView())
+            w.center()
+            queueWindow = w
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        queueWindow?.makeKeyAndOrderFront(nil)
+    }
 
     @objc func openSettings() {
         if settingsWindow == nil {

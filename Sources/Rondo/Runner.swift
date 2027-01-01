@@ -15,12 +15,27 @@ enum Runner {
     /// Posted after an operation succeeds; userInfo has "inputs" and "outputs" ([URL]).
     static let finished = Notification.Name("RondoOperationFinished")
 
-    private static var busy = 0 { didSet { AppDelegate.shared?.setBusy(busy > 0) } }
+    private static var durableBusy = false
+    private static var busy = 0 { didSet { AppDelegate.shared?.setBusy(busy > 0 || durableBusy) } }
+    static func setDurableBusy(_ active: Bool) {
+        durableBusy = active; AppDelegate.shared?.setBusy(busy > 0 || durableBusy)
+    }
     private static let queue = DispatchQueue(label: "rondo.work", qos: .userInitiated, attributes: .concurrent)
 
     static func run(_ op: Operation, _ urls: [URL], at point: NSPoint? = nil) {
+        if !DurableQueue.shared.isolated { Usage.record(op.id, kinds: urls.map(Kind.of)) }
+        // Per-file operations are journaled before they start. Interactive, destructive
+        // and true multi-file operations retain their original immediate behavior.
+        let containsDirectory = urls.contains { url in
+            var directory: ObjCBool = false
+            return FileManager.default.fileExists(atPath: url.path, isDirectory: &directory) && directory.boolValue
+        }
+        if op.durable && !op.interactive && !urls.isEmpty && !containsDirectory {
+            do { try DurableQueue.shared.submit(op, files: urls) }
+            catch { DurableQueue.shared.report(error) }
+            return
+        }
         busy += 1
-        Usage.record(op.id, kinds: urls.map(Kind.of))
         let ring = op.interactive ? nil : point.map(ProgressRing.init(at:))
         var running = true
         if !op.interactive {

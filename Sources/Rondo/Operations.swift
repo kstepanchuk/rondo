@@ -68,6 +68,8 @@ struct Operation {
     let symbol: String
     /// Opens its own window (no progress ring at the drop point while the user edits).
     var interactive = false
+    /// A deterministic single-file output may be resumed from the durable queue.
+    var durable = false
     /// Receives all dropped files at once; returns the files it produced.
     let perform: ([URL]) throws -> [URL]
 }
@@ -505,7 +507,7 @@ enum Catalog {
     private static func single(_ id: String, _ title: String, _ symbol: String,
                                ext: String? = "", suffix: String = "",
                                _ body: @escaping (URL, URL) throws -> Void) -> Operation {
-        Operation(id: id, title: title, symbol: symbol) { urls in
+        Operation(id: id, title: title, symbol: symbol, durable: ext != nil && id != "stt") { urls in
             try urls.map { s in
                 let e: String? = ext == "" ? s.pathExtension : ext
                 let d = Paths.out(for: s, ext: e, suffix: suffix)
@@ -706,7 +708,7 @@ enum Catalog {
         }
     }
 
-    private static let toUTF8 = Operation(id: "utf8", title: L("В UTF-8", "To UTF-8"), symbol: "character.textbox") { urls in
+    private static let toUTF8 = Operation(id: "utf8", title: L("В UTF-8", "To UTF-8"), symbol: "character.textbox", durable: true) { urls in
         // A file that is already UTF-8 isn't an error: nothing to do, say so.
         try urls.compactMap { s in
             if TextEncoding.isUTF8(s) {
