@@ -8,8 +8,42 @@ struct RondoError: LocalizedError {
 
 enum Tools {
     private static let searchPaths = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+    /// Portable pre-release engines sit next to the app's executable, independently of PATH.
+    /// Resolve the actual executable too, because the CLI may have been invoked through a symlink.
+    private static var bundledEngines: URL? {
+        let exe = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+        let candidates = [
+            Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/RondoEngines", isDirectory: true),
+            exe.deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("Helpers/RondoEngines", isDirectory: true),
+        ]
+        return candidates.first {
+            FileManager.default.fileExists(atPath: $0.appendingPathComponent("manifest.json").path)
+        }
+    }
+
+    private static let managedNames: Set<String> = ["ffmpeg", "ffprobe", "pandoc", "7zz", "7z", "cwebp", "ebook-convert", "soffice"]
+    private static func bundledExecutable(_ name: String, in root: URL) -> String? {
+        let path: String
+        switch name {
+        case "ebook-convert": path = "apps/calibre.app/Contents/MacOS/ebook-convert"
+        case "soffice": path = "apps/LibreOffice.app/Contents/MacOS/soffice"
+        case "7z", "7zz": path = "bin/7zz"
+        default: path = "bin/" + name
+        }
+        let p = root.appendingPathComponent(path).path
+        return FileManager.default.isExecutableFile(atPath: p) ? p : nil
+    }
 
     static func find(_ names: String...) -> String? {
+        if let root = bundledEngines {
+            for name in names {
+                if let p = bundledExecutable(name, in: root) { return p }
+            }
+            // In a portable build a missing engine must not silently fall back to the
+            // developer's installed copy; this would hide an incomplete bundle.
+            if names.allSatisfy({ managedNames.contains($0) }) { return nil }
+        }
         for name in names {
             for dir in searchPaths {
                 let p = "\(dir)/\(name)"
@@ -25,18 +59,19 @@ enum Tools {
     /// Google's WebP encoder (brew install webp); macOS can read WebP but not write it.
     static var cwebp: String? { find("cwebp") }
     static var calibre: String? {
+        if bundledEngines != nil { return find("ebook-convert") }
         let app = "/Applications/calibre.app/Contents/MacOS/ebook-convert"
         return FileManager.default.isExecutableFile(atPath: app) ? app : find("ebook-convert")
     }
     /// LibreOffice's open-source headless converter (Homebrew cask: libreoffice).
     static var libreOffice: String? {
-        if let executable = find("soffice") { return executable }
+        if bundledEngines != nil { return find("soffice") }
         let candidates = [
             "/Applications/LibreOffice.app/Contents/MacOS/soffice",
             FileManager.default.homeDirectoryForCurrentUser
                 .appendingPathComponent("Applications/LibreOffice.app/Contents/MacOS/soffice").path,
         ]
-        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
+        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) } ?? find("soffice")
     }
 
     static func hasApp(_ bundleID: String) -> Bool {
