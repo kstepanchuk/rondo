@@ -1,19 +1,27 @@
 import AppKit
 import CoreImage
 import Network
+import Darwin
 
 /// "Send to phone": serves the chosen files over the local network for a few minutes
 /// and shows a QR code. The phone's camera opens a page with download links.
 /// Only these files are served, under a random 128-bit token, and only while the window is open.
 final class PhoneShare {
     private static var active: [PhoneShare] = []
+    private static let activeLock = NSLock()
 
     private let files: [URL]
+    private let versions: [QueueFileVersion?]
     private let token = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
     private var listener: NWListener?
     private var window: NSWindow?
     private var deadline = Date()
     private var timer: Timer?
+    private var closeObserver: NSObjectProtocol?
+    // All server lifecycle and connection state belongs to queue.
+    private var stopped = false
+    private var connections: [ObjectIdentifier: NWConnection] = [:]
+    private var expiry: DispatchWorkItem?
     private let queue = DispatchQueue(label: "rondo.phone-share")
 
     /// 5 minutes, plus 1 minute per 200 MB, at most 30 minutes.
@@ -24,27 +32,34 @@ final class PhoneShare {
     }
 
     static func start(_ urls: [URL]) throws {
-        let files = urls.filter { !$0.hasDirectoryPath }
+        let files = urls.filter { QueueFileVersion.read($0.path) != nil }
         guard !files.isEmpty else { throw RondoError(L("Папки отправить нельзя — сначала ZIP", "Folders can't be sent; ZIP them first")) }
         guard let ip = localIPv4() else {
             throw RondoError(L("Mac не подключён к локальной сети (Wi-Fi или кабель)", "This Mac isn't on a local network"))
         }
         let share = PhoneShare(files: files)
-        try share.listen(ip: ip)
-        active.append(share)
+        activeLock.withLock { active.append(share) }
+        do { try share.listen(ip: ip) }
+        catch { activeLock.withLock { active.removeAll { $0 === share } }; throw error }
     }
 
-    private init(files: [URL]) { self.files = files }
+    private init(files: [URL]) {
+        self.files = files
+        versions = files.map { QueueFileVersion.read($0.path) }
+        deadline = Date().addingTimeInterval(Self.lifetime(for: files))
+    }
 
     /// Fixture server is loopback-only, no QR window or network exposure.
-    static func startLoopbackTest(_ file: URL) throws {
+    static func startLoopbackTest(_ file: URL, lifetime: TimeInterval? = nil) throws {
         let share = PhoneShare(files:[file])
-        try share.listen(ip:"127.0.0.1",loopbackOnly:true)
-        active.append(share)
+        if let lifetime { share.deadline = Date().addingTimeInterval(lifetime) }
+        activeLock.withLock { active.append(share) }
+        do { try share.listen(ip:"127.0.0.1",loopbackOnly:true) }
+        catch { activeLock.withLock { active.removeAll { $0 === share } }; throw error }
     }
     static func stopLoopbackTest() {
-        for share in active { share.listener?.cancel() }
-        active.removeAll()
+        let shares = activeLock.withLock { active }
+        for share in shares { share.stop() }
     }
 
     // MARK: Server
@@ -52,33 +67,69 @@ final class PhoneShare {
     private func listen(ip: String, loopbackOnly: Bool = false) throws {
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
-        if loopbackOnly { params.requiredLocalEndpoint = .hostPort(host:"127.0.0.1",port:.any) }
+        params.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(ip), port: .any)
         let listener = try NWListener(using: params, on: .any)
-        listener.newConnectionHandler = { [weak self] c in self?.serve(c) }
-        listener.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
-            if case .ready = state, let port = listener.port?.rawValue {
+        listener.newConnectionHandler = { [weak self] c in guard let self else { c.cancel(); return }; self.serve(c) }
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
+            guard let self, !self.stopped else { return }
+            if case .ready = state, let port = listener?.port?.rawValue {
                 let url = "http://\(ip):\(port)/\(self.token)/"
                 if ProcessInfo.processInfo.environment["RONDO_PRINT_SHARE_URL"] != nil { print(url); fflush(stdout) }
-                if !loopbackOnly { DispatchQueue.main.async { self.showWindow(url: url) } }
+                if !loopbackOnly { DispatchQueue.main.async { if Date() < self.deadline { self.showWindow(url: url) } } }
             }
             if case .failed(let e) = state {
-                if loopbackOnly { print("FAIL phone fixture: \(e)"); fflush(stdout); return }
+                if loopbackOnly { print("FAIL phone fixture: \(e)"); fflush(stdout); self.stop(); return }
                 DispatchQueue.main.async {
                     Toast.show(L("Не удалось открыть раздачу", "Couldn't start sharing"), sub: e.localizedDescription, error: true)
                     self.stop()
                 }
             }
         }
-        listener.start(queue: queue)
         self.listener = listener
+        let expiry = DispatchWorkItem { [weak self] in self?.stop() }
+        self.expiry = expiry
+        queue.asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow), execute: expiry)
+        listener.start(queue: queue)
     }
 
     private func serve(_ c: NWConnection) {
+        guard !stopped, Date() < deadline, connections.count < 32 else { c.cancel(); return }
+        let id = ObjectIdentifier(c)
+        connections[id] = c
+        c.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .failed, .cancelled: self?.connections.removeValue(forKey: id); self?.pendingHeaders.remove(id)
+            default: break
+            }
+        }
         c.start(queue: queue)
-        c.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, _, _ in
-            guard let self, let data, let request = String(data: data, encoding: .utf8),
-                  let line = request.split(separator: "\r\n").first else { c.cancel(); return }
+        // Bounded HTTP header assembly handles TCP fragmentation and rejects
+        // silent clients instead of letting each connection live indefinitely.
+        let started = Date()
+        queue.asyncAfter(deadline: .now() + 15) { [weak self, weak c] in
+            guard let self, let c, self.connections[id] != nil,
+                  self.pendingHeaders.contains(id) else { return }
+            self.pendingHeaders.remove(id); c.cancel()
+        }
+        pendingHeaders.insert(id)
+        receiveHeader(c, id: id, data: Data(), started: started)
+    }
+
+    private var pendingHeaders = Set<ObjectIdentifier>()
+    private func receiveHeader(_ c: NWConnection, id: ObjectIdentifier, data: Data, started: Date) {
+        guard !stopped, Date() < deadline, Date().timeIntervalSince(started) < 15,
+              data.count < 16_384 else { pendingHeaders.remove(id); c.cancel(); return }
+        c.receive(minimumIncompleteLength: 1, maximumLength: 16_384 - data.count) { [weak self] chunk, _, complete, error in
+            guard let self, !self.stopped, error == nil, let chunk, !chunk.isEmpty else { c.cancel(); return }
+            var bytes = data
+            bytes.append(chunk)
+            guard bytes.range(of: Data("\r\n\r\n".utf8)) != nil else {
+                if complete { c.cancel(); return }
+                self.receiveHeader(c, id: id, data: bytes, started: started); return
+            }
+            self.pendingHeaders.remove(id)
+            guard let request = String(data: bytes, encoding: .utf8),
+                  let line = request.components(separatedBy: "\r\n").first else { c.cancel(); return }
             let parts = line.split(separator: " ")
             guard parts.count >= 2, parts[0] == "GET" else { return self.reply(c, 405, "text/plain", Data("Method not allowed".utf8)) }
             let path = String(parts[1])
@@ -87,7 +138,7 @@ final class PhoneShare {
             let rest = path.dropFirst(prefix.count)
             if rest.isEmpty { return self.reply(c, 200, "text/html; charset=utf-8", Data(self.page().utf8)) }
             guard let i = Int(rest), self.files.indices.contains(i) else { return self.reply(c, 404, "text/plain", Data("Not found".utf8)) }
-            self.sendFile(c, self.files[i])
+            self.sendFile(c, self.files[i], expected: self.versions[i])
         }
     }
 
@@ -97,19 +148,32 @@ final class PhoneShare {
     }
 
     /// Streams the file in 1 MB chunks so large videos don't load into memory.
-    private func sendFile(_ c: NWConnection, _ url: URL) {
-        guard let h = try? FileHandle(forReadingFrom: url),
-              let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else {
-            return reply(c, 404, "text/plain", Data("Not found".utf8))
+    private func sendFile(_ c: NWConnection, _ url: URL, expected: QueueFileVersion?) {
+        guard let expected else { return reply(c, 404, "text/plain", Data("Not found".utf8)) }
+        let fd = url.path.withCString { open($0, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC) }
+        guard fd >= 0 else { return reply(c, 404, "text/plain", Data("Not found".utf8)) }
+        var st = stat()
+        guard fstat(fd, &st) == 0, st.st_mode & S_IFMT == S_IFREG,
+              expected.device == Int64(st.st_dev), expected.inode == UInt64(st.st_ino),
+              expected.size == st.st_size, expected.modifiedSeconds == Int64(st.st_mtimespec.tv_sec),
+              expected.modifiedNanos == Int64(st.st_mtimespec.tv_nsec),
+              expected.changedSeconds == Int64(st.st_ctimespec.tv_sec),
+              expected.changedNanos == Int64(st.st_ctimespec.tv_nsec) else {
+            close(fd); return reply(c, 404, "text/plain", Data("File changed".utf8))
         }
+        let h = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        let size = st.st_size
         let name = url.lastPathComponent
         let ascii = name.unicodeScalars.map { (32...126).contains($0.value) && $0 != "\"" && $0 != "\\" ? String($0) : "_" }.joined()
         let encoded = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ascii
         let head = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: \(size)\r\n" +
             "Content-Disposition: attachment; filename=\"\(ascii)\"; filename*=UTF-8''\(encoded)\r\nConnection: close\r\n\r\n"
         c.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
+        var remaining = size
         func next() {
-            let chunk = (try? h.read(upToCount: 1 << 20)) ?? Data()
+            guard !self.stopped, Date() < self.deadline else { try? h.close(); c.cancel(); return }
+            let chunk = remaining > 0 ? ((try? h.read(upToCount: Int(min(remaining, 1 << 20)))) ?? Data()) : Data()
+            remaining -= Int64(chunk.count)
             if chunk.isEmpty {
                 try? h.close()
                 c.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in c.cancel() })
@@ -177,10 +241,9 @@ final class PhoneShare {
         w.makeKeyAndOrderFront(nil)
         window = w
 
-        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in
+        closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in
             self?.stop()
         }
-        deadline = Date().addingTimeInterval(Self.lifetime(for: files))
         let tick = { [weak self] in
             guard let self else { return }
             let left = Int(self.deadline.timeIntervalSinceNow)
@@ -192,10 +255,22 @@ final class PhoneShare {
     }
 
     private func stop() {
-        timer?.invalidate()
-        listener?.cancel()
-        listener = nil
-        Self.active.removeAll { $0 === self }
+        queue.async {
+            guard !self.stopped else { return }
+            self.stopped = true
+            self.expiry?.cancel(); self.expiry = nil
+            self.listener?.cancel(); self.listener = nil
+            for c in self.connections.values { c.cancel() }
+            self.connections.removeAll()
+            self.pendingHeaders.removeAll()
+            DispatchQueue.main.async {
+                self.timer?.invalidate(); self.timer = nil
+                if let observer = self.closeObserver { NotificationCenter.default.removeObserver(observer) }
+                self.closeObserver = nil
+                self.window?.close(); self.window = nil
+                Self.activeLock.withLock { Self.active.removeAll { $0 === self } }
+            }
+        }
     }
 
     // MARK: Helpers

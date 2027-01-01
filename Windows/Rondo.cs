@@ -28,8 +28,27 @@ namespace Rondo.Windows
             new Conversion("yaml","json"), new Conversion("json","yaml"),
             new Conversion("csv","yaml"), new Conversion("yaml","csv")
         };
-        static readonly Lazy<bool> BloodReady=new Lazy<bool>(DetectBlood);
-        internal static bool BloodAvailable { get { return BloodReady.Value; } }
+        static readonly object bloodLock=new object();
+        static string bloodSignature;
+        static bool bloodReady;
+        static DateTime bloodChecked;
+        internal static bool BloodAvailable
+        {
+            get {
+                lock(bloodLock){
+                    string root=AppDomain.CurrentDomain.BaseDirectory;
+                    var paths=new[]{Path.Combine(root,"rondo-blood-core.exe"),Path.Combine(root,"vcruntime140.dll"),Path.Combine(Environment.SystemDirectory,"vcruntime140.dll")};
+                    string signature=String.Join("|",paths.Select(p=>{
+                        try{var f=new FileInfo(p);return f.Exists?f.Length+":"+f.LastWriteTimeUtc.Ticks:"missing";}
+                        catch(IOException){return "missing";}catch(UnauthorizedAccessException){return "missing";}
+                    }));
+                    if(signature!=bloodSignature||(!bloodReady&&(DateTime.UtcNow-bloodChecked).TotalSeconds>=10)){
+                        bloodReady=DetectBlood();bloodSignature=signature;bloodChecked=DateTime.UtcNow;
+                    }
+                    return bloodReady;
+                }
+            }
+        }
         static bool DetectBlood()
         {
             string root=AppDomain.CurrentDomain.BaseDirectory, exe=Path.Combine(root,"rondo-blood-core.exe");
@@ -38,7 +57,7 @@ namespace Rondo.Windows
             try{return Engines.Run(exe,new[]{"--version"},5).GetAwaiter().GetResult().Contains("rondo-blood-core");}
             catch{return false;}
         }
-        internal static Conversion[] AllFormats { get {return (BloodAvailable?Formats:new Conversion[0]).Concat(Engines.Catalog.Value).ToArray();} }
+        internal static Conversion[] AllFormats { get {return (BloodAvailable?Formats:new Conversion[0]).Concat(Engines.Catalog).ToArray();} }
         internal static bool Matches(string input, Conversion format)
         {
             string ext = Path.GetExtension(input).TrimStart('.').ToLowerInvariant();
@@ -46,7 +65,7 @@ namespace Rondo.Windows
                 if(format.Mode==WheelMode.Convert && ext==format.Target && !format.Command.StartsWith("ff-hap"))return false;
                 return format.Group=="*" || format.Group.Split(' ').Contains(ext);
             }
-            return ext == format.Source || (ext == "yml" && format.Source == "yaml");
+            return ext == format.Source || (ext == "yml" && format.Source == "yaml") || (ext == "tsv" && format.Source == "csv");
         }
         internal static async Task<string> ConvertAsync(string input, Conversion format, string directory)
         {

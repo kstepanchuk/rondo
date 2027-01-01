@@ -40,7 +40,7 @@ enum Studio {
         return formats.map { title in
             Operation(id: "eb-" + title.lowercased(), title: title, symbol: "book") { urls in
                 try urls.map { s in
-                    let d = Paths.out(for: s, ext: title.lowercased())
+                    let d = try Paths.out(for: s, ext: title.lowercased())
                     try Tools.run(calibre, [s.path, d.path])
                     return d
                 }
@@ -124,7 +124,7 @@ enum Studio {
     static let edit = Operation(id: "edit", title: L("Правка…", "Edit…"), symbol: "slider.horizontal.3", interactive: true) { urls in
         guard let first = urls.first, let e = ask(first) else { return [] }
         return try urls.map { s in
-            let d = Paths.out(for: s, ext: e.ext ?? PhotoCrop.outputExt(s), suffix: L(" правка", " edited"))
+            let d = try Paths.out(for: s, ext: e.ext ?? PhotoCrop.outputExt(s), suffix: L(" правка", " edited"))
             try apply(e, s, to: d)
             return d
         }
@@ -136,7 +136,7 @@ enum Studio {
         var out: [URL] = []
         for s in urls {
             guard let r = MosaicWindow.edit(s) else { break }
-            let d = Paths.out(for: s, ext: PhotoCrop.outputExt(s), suffix: L(" мозаика", " hidden"))
+            let d = try Paths.out(for: s, ext: PhotoCrop.outputExt(s), suffix: L(" мозаика", " hidden"))
             try obscure(s, rects: r.rects, blur: r.blur, to: d)
             out.append(d)
         }
@@ -181,19 +181,20 @@ enum Studio {
         let fm = FileManager.default
         let base = s.deletingPathExtension()
         for ext in ["mov", "MOV"] where fm.fileExists(atPath: base.appendingPathExtension(ext).path) {
-            let d = Paths.out(for: s, ext: "mov", suffix: " live")
+            let d = try Paths.out(for: s, ext: "mov", suffix: " live")
             try fm.copyItem(at: base.appendingPathExtension(ext), to: d)
             return d
         }
         if s.pathExtension.lowercased() == "livp" {
             let tmp = Paths.temp()
             defer { try? fm.removeItem(at: tmp) }
-            try Tools.run("/usr/bin/ditto", ["-x", "-k", s.path, tmp.path])
-            let items = try fm.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil)
+            let contents = tmp.appendingPathComponent("contents", isDirectory: true)
+            try ArchiveSafety.extract(s, to: contents)
+            let items = try fm.contentsOfDirectory(at: contents, includingPropertiesForKeys: nil)
             guard let mov = items.first(where: { ["mov", "mp4"].contains($0.pathExtension.lowercased()) }) else {
                 throw RondoError(L("В файле нет видео", "No video in this file"))
             }
-            let d = Paths.out(for: s, ext: mov.pathExtension.lowercased(), suffix: " live")
+            let d = try Paths.out(for: s, ext: mov.pathExtension.lowercased(), suffix: " live")
             try fm.copyItem(at: mov, to: d)
             return d
         }
@@ -203,7 +204,7 @@ enum Studio {
             let start = r.lowerBound - 4
             let brand = data.subdata(in: r.upperBound..<min(r.upperBound + 4, data.count))
             if String(decoding: brand, as: UTF8.self).hasPrefix("mp4") || String(decoding: brand, as: UTF8.self).hasPrefix("iso") || brand.starts(with: Data("qt".utf8)) {
-                let d = Paths.out(for: s, ext: "mp4", suffix: " live")
+                let d = try Paths.out(for: s, ext: "mp4", suffix: " live")
                 try data.subdata(in: start..<data.count).write(to: d)
                 return d
             }
@@ -219,7 +220,14 @@ enum Studio {
     /// A JPEG and a MOV sharing a content identifier: Photos pairs them when imported together.
     static func makeLive(_ s: URL) throws -> [URL] {
         let id = UUID().uuidString
-        let mov = Paths.out(for: s, ext: "mov", suffix: " live")
+        let parent = Paths.dir(for: s)
+        let base = s.deletingPathExtension().lastPathComponent + " live"
+        var stem = base
+        for n in 1...100_000 {
+            stem = n == 1 ? base : "\(base) (\(n))"
+            if ["mov", "jpg"].allSatisfy({ OutputPublication.available(parent.appendingPathComponent(stem).appendingPathExtension($0)) }) { break }
+        }
+        let mov = try Paths.result(parent, stem, "mov")
         let jpg = mov.deletingPathExtension().appendingPathExtension("jpg")
         let tmp = Paths.temp()
         defer { try? FileManager.default.removeItem(at: tmp) }
@@ -363,7 +371,7 @@ enum Presets {
         all.filter { $0.kind == name(k) }.map { p in
             Operation(id: "pr-" + p.id, title: p.title, symbol: "star") { urls in
                 try urls.map { s in
-                    let d = Paths.out(for: s, ext: p.ext, suffix: " " + p.title)
+                    let d = try Paths.out(for: s, ext: p.ext, suffix: " " + p.title)
                     try run(p, s, to: d)
                     return d
                 }

@@ -109,11 +109,11 @@ enum MacQA {
             try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
             let local=folder.appendingPathComponent("source.mp4")
             try FileManager.default.copyItem(at:vid,to:local)
-            let parts=try Studio.makeLive(local)
+            let parts=try OutputPublication.run { try Studio.makeLive(local) }
             guard let photo=parts.first(where: { $0.pathExtension.lowercased()=="jpg" || $0.pathExtension.lowercased()=="heic" }) else {
                 throw RondoError("No Live Photo still")
             }
-            let extracted=try Studio.extractLive(photo)
+            let extracted=try OutputPublication.run { [try Studio.extractLive(photo)] }[0]
             try ensure(FileManager.default.fileExists(atPath:extracted.path),"Live video missing")
         case "wheel":
             let synthetic=(0..<25).map { id in Operation(id:String(id),title:String(id),symbol:"film") { _ in [] } }

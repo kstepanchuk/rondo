@@ -418,9 +418,10 @@ enum XLSX {
 
     /// Reads the first worksheet (shared strings, inline strings and numbers).
     static func read(_ src: URL) throws -> [[String]] {
-        let tmp = Paths.temp()
-        defer { try? FileManager.default.removeItem(at: tmp) }
-        try Tools.run("/usr/bin/ditto", ["-x", "-k", src.path, tmp.path])
+        let work = Paths.temp()
+        defer { try? FileManager.default.removeItem(at: work) }
+        let tmp = work.appendingPathComponent("contents", isDirectory: true)
+        try ArchiveSafety.extract(src, to: tmp)
         var shared: [String] = []
         if let d = try? Data(contentsOf: tmp.appendingPathComponent("xl/sharedStrings.xml")) {
             let p = SharedStrings(); let x = XMLParser(data: d); x.delegate = p; x.parse(); shared = p.items

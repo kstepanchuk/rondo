@@ -33,27 +33,39 @@ enum CLI {
                     }
                     let (_, files) = try parse(a)
                     for f in files {
-                        let d = Paths.out(for: f, ext: "mp4", suffix: " video")
-                        try MediaExtras.importVideo(f, to: d, fps: fps)
-                        print("✓ \(f.lastPathComponent) → \(d.path)")
+                        let outputs = try OutputPublication.run {
+                            let d = try Paths.out(for: f, ext: "mp4", suffix: " video")
+                            try MediaExtras.importVideo(f, to: d, fps: fps)
+                            return [d]
+                        }
+                        print("✓ \(f.lastPathComponent) → \(outputs[0].path)")
                     }
                 case "list": try list(rest)
                 case "run": try runOp(rest)
                 case "formats": formats()
                 case "doctor": print(Studio.doctor())
                 case "studio-test":
-                    let f = URL(fileURLWithPath: rest[0])
-                    try Studio.apply(Studio.Edit(width: 100, height: nil, turns: 1, ext: "png"), f, to: f.deletingLastPathComponent().appendingPathComponent("rot.png"))
-                    try Studio.obscure(f, rects: [CGRect(x: 0, y: 0, width: 0.5, height: 0.5)], blur: false, to: f.deletingLastPathComponent().appendingPathComponent("mos.png"))
+                    guard let path = rest.first else { throw RondoError(usage) }
+                    let f = URL(fileURLWithPath: path)
+                    _ = try OutputPublication.run {
+                        let rot = try Paths.result(f.deletingLastPathComponent(), "rot", "png")
+                        let mos = try Paths.result(f.deletingLastPathComponent(), "mos", "png")
+                        try Studio.apply(Studio.Edit(width: 100, height: nil, turns: 1, ext: "png"), f, to: rot)
+                        try Studio.obscure(f, rects: [CGRect(x: 0, y: 0, width: 0.5, height: 0.5)], blur: false, to: mos)
+                        return [rot, mos]
+                    }
                 case "pages":
                     // rondo pages keep|delete "1-3,5" file.pdf…
                     guard rest.count >= 3, ["keep", "delete"].contains(rest[0]) else { throw RondoError(usage) }
                     let keep = rest[0] == "keep", spec = rest[1]
                     let (_, files) = try parse(Array(rest.dropFirst(2)))
                     for f in files {
-                        let d = Paths.out(for: f, ext: "pdf", suffix: (keep ? " pages " : " without ") + spec)
-                        try PDFTools.select(f, pages: spec, keep: keep, to: d)
-                        print("✓ \(f.lastPathComponent) → \(d.path)")
+                        let outputs = try OutputPublication.run {
+                            let d = try Paths.out(for: f, ext: "pdf", suffix: (keep ? " pages " : " without ") + spec)
+                            try PDFTools.select(f, pages: spec, keep: keep, to: d)
+                            return [d]
+                        }
+                        print("✓ \(f.lastPathComponent) → \(outputs[0].path)")
                     }
                 case "tags":
                     // rondo tags file.mp3 --title T --artist A --album B --date 2026 --genre G --track 1 --cover pic.jpg
@@ -69,9 +81,12 @@ enum CLI {
                     }
                     let (_, files) = try parse(a)
                     for f in files {
-                        let d = Paths.out(for: f, ext: f.pathExtension, suffix: " tagged")
-                        try AudioTags.write(f, tags: tags, cover: cover, to: d)
-                        print("✓ \(f.lastPathComponent) → \(d.path)")
+                        let outputs = try OutputPublication.run {
+                            let d = try Paths.out(for: f, ext: f.pathExtension, suffix: " tagged")
+                            try AudioTags.write(f, tags: tags, cover: cover, to: d)
+                            return [d]
+                        }
+                        print("✓ \(f.lastPathComponent) → \(outputs[0].path)")
                     }
                 case "icon":
                     // rondo icon picture.png <folders/files…>   |   rondo icon --reset <folders/files…>
@@ -88,9 +103,12 @@ enum CLI {
                     guard rest.count >= 2 else { throw RondoError(usage) }
                     let (_, files) = try parse(Array(rest.dropFirst()))
                     for f in files {
-                        let d = Paths.out(for: f, ext: "pdf", suffix: " watermarked")
-                        try PDFTools.watermark(f, text: rest[0], to: d)
-                        print("✓ \(f.lastPathComponent) → \(d.path)")
+                        let outputs = try OutputPublication.run {
+                            let d = try Paths.out(for: f, ext: "pdf", suffix: " watermarked")
+                            try PDFTools.watermark(f, text: rest[0], to: d)
+                            return [d]
+                        }
+                        print("✓ \(f.lastPathComponent) → \(outputs[0].path)")
                     }
                 case "info":
                     let (_, files) = try parse(rest)

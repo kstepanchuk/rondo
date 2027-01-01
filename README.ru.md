@@ -47,7 +47,9 @@
 | Платформа | Установщик | Требования |
 |---|---|---|
 | macOS | [Rondo-Blood-0.3.0-alpha.5.dmg](https://github.com/kstepanchuk/rondo/releases/download/blood-preview-0.3.0-alpha.5/Rondo-Blood-0.3.0-alpha.5.dmg) | macOS 15+, Apple Silicon |
-| Windows | [Rondo-Blood-0.1.6-preview-win-x64-Setup.exe](https://github.com/kstepanchuk/rondo/releases/download/blood-preview-0.3.0-alpha.5/Rondo-Blood-0.1.6-preview-win-x64-Setup.exe) | Windows 10/11 x64, .NET Framework 4.5+ и [Microsoft Visual C++ x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist), если его нет |
+| Windows | [Rondo-Blood-0.1.6-preview-win-x64-Setup.exe](https://github.com/kstepanchuk/rondo/releases/download/blood-preview-0.3.0-alpha.5/Rondo-Blood-0.1.6-preview-win-x64-Setup.exe) | Windows 10/11 x64, .NET Framework 4.6.2+ и [Microsoft Visual C++ x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist), если его нет |
+
+Длинные пути Windows: нужна поддержка ОС, файловой системы и движков. Rondo не меняет глобальную политику Windows.
 
 Оба установщика доступны в [пререлизе alpha.5](https://github.com/kstepanchuk/rondo/releases/tag/blood-preview-0.3.0-alpha.5). Также можно [собрать приложение из исходников](#сборка-из-исходников). Перед запуском сверьте SHA-256. На macOS откройте DMG и перенесите **Rondo Blood Preview** в «Программы». На Windows запустите соответствующий setup и следуйте инструкциям. Превью может быть подписано ad-hoc или не иметь цифровой подписи. Нотаризация macOS и подпись Windows не гарантируются; используйте только проверенный файл из нужного релиза проекта.
 
@@ -141,3 +143,9 @@
 ## Благодарности и лицензия
 
 Вдохновлено проектами [Sweetch](https://github.com/krllmrzv/Sweetch) (@mmmorozov), [Filee](https://github.com/KnifeLemon/Filee) и [Tangerine](https://tangerineformac.com). В Windows используется адаптация геометрии секторов из Sweetch с сохранением [авторства и лицензии](Windows/THIRD-PARTY-NOTICES.md). Установщик Windows создан на [Inno Setup](https://jrsoftware.org/isinfo.php), лицензия включена. Rondo распространяется по [MIT](LICENSE); [ядро Blood](docs/BLOOD-PREVIEW.md) закреплено на 0.0.30, внешние движки сохраняют собственные лицензии. Участие в разработке: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+### Ограничения
+
+- YAML: только упрощённые JSON-совместимые данные, без якорей, ссылок, тегов и повторяющихся ключей.
+- Передача на телефон Mac: HTTP без шифрования; только в доверенной локальной сети. Не открывать порт в Интернет, закрывать сессию после передачи.
+- Windows: `Windows/build.ps1 -Thin -BloodExe ...` для публичной сборки без сторонних движков. Полный пакет остаётся локальным.

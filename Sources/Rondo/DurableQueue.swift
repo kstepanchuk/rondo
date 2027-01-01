@@ -40,6 +40,8 @@ enum QueuePhase: String, Codable {
 struct QueuePublishPlan: Codable {
     let stagedPath: String, version: QueueFileVersion
     var destinationPath: String
+    var stageDevice: Int64? = nil
+    var stageInode: UInt64? = nil
 }
 struct QueueJob: Codable, Identifiable {
     let id: UUID
@@ -201,7 +203,11 @@ final class QueueLedger {
             return QueueFileVersion.read(path).map { (path, $0) }
         }
         guard !entries.isEmpty else { return }
-        try change { s in for (path, version) in entries { s.ignoredOutputs[path] = version } }
+        // A durable success is already recorded; avoid rewriting the entire
+        // journal from its own completion notification.
+        let pending = entries.filter { !wasProduced($0.0, version: $0.1) }
+        guard !pending.isEmpty else { return }
+        try change { s in for (path, version) in pending { s.ignoredOutputs[path] = version } }
     }
     func retry(_ id: UUID, configuration: String) throws {
         try update(id) { job in
@@ -249,6 +255,14 @@ final class QueueExecutor {
         }
         let fm = FileManager.default
         var stage: URL?
+        var stageIdentity: (dev_t, ino_t)?
+        func cleanupStage() {
+            guard let stage, let identity = stageIdentity else { return }
+            var st = stat()
+            guard stage.path.withCString({ lstat($0, &st) }) == 0, st.st_mode & S_IFMT == S_IFDIR,
+                  st.st_dev == identity.0, st.st_ino == identity.1 else { return }
+            try? fm.removeItem(at: stage)
+        }
         var planPersisted = false
         do {
             guard QueueFileVersion.read(job.sourcePath) == job.sourceVersion else {
@@ -258,13 +272,18 @@ final class QueueExecutor {
                 throw QueueFailure.message("Conversion settings changed; review and retry manually")
             }
             guard ledger.job(job.id)?.cancelRequested != true else { throw RondoCancelled() }
-            let dest = URL(fileURLWithPath: job.outputDirectory, isDirectory: true)
+            let dest = URL(fileURLWithPath: job.outputDirectory, isDirectory: true).resolvingSymlinksInPath()
             try fm.createDirectory(at: dest, withIntermediateDirectories: true)
             // A new attempt gets its own directory; an orphaned child process may
             // still be writing to a previous attempt after an unexpected exit.
             let staging = dest.appendingPathComponent(".rondo-stage-\(job.id.uuidString)-\(UUID().uuidString)", isDirectory: true)
             try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             stage = staging
+            var st = stat()
+            guard staging.path.withCString({ lstat($0, &st) }) == 0, st.st_mode & S_IFMT == S_IFDIR else {
+                throw QueueFailure.message("Invalid staging directory")
+            }
+            stageIdentity = (st.st_dev, st.st_ino)
             let outputs = try operation(job, staging)
             guard ledger.job(job.id)?.cancelRequested != true else { throw RondoCancelled() }
             guard QueueFileVersion.read(job.sourcePath) == job.sourceVersion else {
@@ -275,18 +294,19 @@ final class QueueExecutor {
             }
             if outputs.isEmpty && job.operationID == "utf8" {
                 try ledger.update(job.id) { $0.phase = .skipped; $0.note = "Already UTF-8" }
-                try? fm.removeItem(at: staging)
+                cleanupStage()
                 return ledger.job(job.id)
             }
             guard outputs.count == 1, let out = outputs.first?.standardizedFileURL,
-                  out.deletingLastPathComponent().path == staging.standardizedFileURL.path,
+                  out.deletingLastPathComponent().resolvingSymlinksInPath().path == staging.resolvingSymlinksInPath().path,
                   let version = QueueFileVersion.read(out.path) else {
                 throw QueueFailure.message("Operation did not produce exactly one regular staged file")
             }
             let handle = try FileHandle(forWritingTo: out)
             try handle.synchronize(); try handle.close()
             let plan = QueuePublishPlan(stagedPath: out.path, version: version,
-                                        destinationPath: uniqueDestination(dest, out.lastPathComponent).path)
+                                        destinationPath: uniqueDestination(dest, out.lastPathComponent).path,
+                                        stageDevice: Int64(st.st_dev), stageInode: UInt64(st.st_ino))
             // A failed fsync can leave a manifest on disk: retain its stage.
             planPersisted = true
             try ledger.update(job.id) {
@@ -294,7 +314,7 @@ final class QueueExecutor {
                 $0.plan = plan; $0.phase = .publishing; $0.note = nil
             }
         } catch {
-            if !planPersisted, let stage { try? fm.removeItem(at: stage) }
+            if !planPersisted { cleanupStage() }
             try stop(job, error: error)
             return ledger.job(job.id)
         }
@@ -307,12 +327,12 @@ final class QueueExecutor {
         guard var plan = job.plan else {
             try ledger.update(job.id) { $0.phase = .failed; $0.note = "Missing publish manifest" }; return
         }
-        let dir = URL(fileURLWithPath: job.outputDirectory, isDirectory: true).standardizedFileURL
+        let dir = URL(fileURLWithPath: job.outputDirectory, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
         let staging = URL(fileURLWithPath: plan.stagedPath).standardizedFileURL.deletingLastPathComponent()
         let destinationDir = URL(fileURLWithPath: plan.destinationPath).standardizedFileURL.deletingLastPathComponent()
-        guard staging.deletingLastPathComponent().path == dir.path,
+        guard staging.deletingLastPathComponent().resolvingSymlinksInPath().path == dir.path,
               staging.lastPathComponent.hasPrefix(".rondo-stage-" + job.id.uuidString + "-"),
-              destinationDir.path == dir.path else {
+              destinationDir.resolvingSymlinksInPath().path == dir.path else {
             try ledger.update(job.id) { $0.phase = .failed; $0.note = "Invalid publish paths; review manually" }; return
         }
         let stageStamp = QueueFileVersion.read(plan.stagedPath)
@@ -325,7 +345,9 @@ final class QueueExecutor {
         }
         var stageDirectory = stat()
         guard staging.path.withCString({ lstat($0, &stageDirectory) }) == 0,
-              stageDirectory.st_mode & S_IFMT == S_IFDIR else {
+              stageDirectory.st_mode & S_IFMT == S_IFDIR,
+              plan.stageDevice.map({ $0 == Int64(stageDirectory.st_dev) }) ?? true,
+              plan.stageInode.map({ $0 == UInt64(stageDirectory.st_ino) }) ?? true else {
             try ledger.update(job.id) { $0.phase = .failed; $0.note = "Invalid staging directory" }; return
         }
         for _ in 0..<100 {
@@ -365,7 +387,13 @@ final class QueueExecutor {
             $0.plan = nil; $0.note = nil; $0.notBefore = nil
         }
         // Only remove the now empty stage created for this job; no recursive delete.
-        _ = URL(fileURLWithPath: plan.stagedPath).deletingLastPathComponent().path.withCString { rmdir($0) }
+        let parent = URL(fileURLWithPath: plan.stagedPath).deletingLastPathComponent()
+        var st = stat()
+        if let device = plan.stageDevice, let inode = plan.stageInode,
+           parent.path.withCString({ lstat($0, &st) }) == 0, st.st_mode & S_IFMT == S_IFDIR,
+           device == Int64(st.st_dev), inode == UInt64(st.st_ino) {
+            _ = parent.path.withCString { rmdir($0) }
+        }
     }
     private func stop(_ job: QueueJob, error: Error) throws {
         try ledger.update(job.id) { current in
@@ -564,39 +592,62 @@ final class DurableQueue: ObservableObject {
 struct QueueView: View {
     @ObservedObject var queue = DurableQueue.shared
     private var pending: Int { queue.jobs.filter { !$0.phase.terminal }.count }
+    private var hasStopped: Bool { queue.jobs.contains { $0.phase == .failed || $0.phase == .cancelled } }
+    private var displayed: [QueueJob] {
+        let newest = queue.jobs.reversed()
+        let important: [QueueJob] = newest.filter { !$0.phase.terminal || $0.phase == .failed || $0.phase == .cancelled }
+        let recent: [QueueJob] = Array(newest.filter { $0.phase == .succeeded || $0.phase == .skipped }.prefix(500))
+        let combined: [QueueJob] = important + recent
+        return combined.sorted { $0.created > $1.created }
+    }
+    private var header: some View {
+        HStack {
+            VStack(alignment: .leading) {
+                Text(L("Очередь", "Queue")).font(.title2.bold())
+                Text(L("В работе и ожидании: \(pending)", "Running and waiting: \(pending)")).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button(L("Повторить ошибки", "Retry stopped")) { queue.retryStopped() }.disabled(!hasStopped)
+            Button(L("Отменить очередь", "Cancel queue")) { queue.cancel() }.disabled(pending == 0)
+        }
+    }
+
+    private func subtitle(_ job: QueueJob) -> String {
+        let prefix: String = job.watchKey == nil ? "" : L("Папка · ", "Watch · ")
+        let attempts: String = L("Попытки: ", "Attempts: ") + String(job.attempts)
+        return prefix + [job.title, job.phase.title, attempts].joined(separator: " · ")
+    }
+
+    @ViewBuilder private func actions(_ job: QueueJob) -> some View {
+        if job.phase == .failed || job.phase == .cancelled {
+            Button(L("Повторить", "Retry")) { queue.retry(job.id) }
+        } else if let output = job.outputPath, FileManager.default.fileExists(atPath: output) {
+            Button(L("Показать", "Reveal")) {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: output)])
+            }
+        }
+    }
+
+    private func row(_ job: QueueJob) -> some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(job.url.lastPathComponent).font(.headline).lineLimit(1)
+                Text(subtitle(job)).font(.caption).foregroundStyle(.secondary)
+                if let note = job.note { Text(note).font(.caption).lineLimit(3).textSelection(.enabled) }
+            }
+            Spacer()
+            actions(job)
+        }.padding(.vertical, 3)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading) {
-                    Text(L("Очередь", "Queue")).font(.title2.bold())
-                    Text(L("В работе и ожидании: \(pending)", "Running and waiting: \(pending)")).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button(L("Повторить ошибки", "Retry stopped")) { queue.retryStopped() }
-                    .disabled(!queue.jobs.contains { [.failed, .cancelled].contains($0.phase) })
-                Button(L("Отменить очередь", "Cancel queue")) { queue.cancel() }.disabled(pending == 0)
-            }
+            header
             if let error = queue.error { Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
-            List(Array(queue.jobs.reversed())) { job in
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(job.url.lastPathComponent).font(.headline).lineLimit(1)
-                        Text((job.watchKey == nil ? "" : L("Папка · ", "Watch · ")) + job.title + " · " + job.phase.title + " · " + L("Попытки: ", "Attempts: ") + "\(job.attempts)")
-                            .font(.caption).foregroundStyle(.secondary)
-                        if let note = job.note { Text(note).font(.caption).lineLimit(3).textSelection(.enabled) }
-                    }
-                    Spacer()
-                    if [.failed, .cancelled].contains(job.phase) {
-                        Button(L("Повторить", "Retry")) { queue.retry(job.id) }
-                    } else if let output = job.outputPath, FileManager.default.fileExists(atPath: output) {
-                        Button(L("Показать", "Reveal")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: output)]) }
-                    }
-                }.padding(.vertical, 3)
-            }
-            Text(L("Задания сохраняются после перезапуска. Изменённые исходники нужно выбрать заново.",
-                   "Jobs survive restart. Changed inputs must be selected again."))
+            List(displayed) { job in row(job) }
+            Text(L("Задания сохраняются после перезапуска. Показаны активные, ошибки и последние 500 завершённых.",
+                   "Jobs survive restart. Showing active jobs, errors and the latest 500 completed jobs."))
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(16).frame(minWidth: 550, minHeight: 350)
     }
 }
-

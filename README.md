@@ -47,7 +47,7 @@ Choose the **Blood preview** prerelease in [GitHub Releases](https://github.com/
 | Platform | Installer | Requirements |
 |---|---|---|
 | macOS | [Rondo-Blood-0.3.0-alpha.5.dmg](https://github.com/kstepanchuk/rondo/releases/download/blood-preview-0.3.0-alpha.5/Rondo-Blood-0.3.0-alpha.5.dmg) | macOS 15+, Apple Silicon |
-| Windows | [Rondo-Blood-0.1.6-preview-win-x64-Setup.exe](https://github.com/kstepanchuk/rondo/releases/download/blood-preview-0.3.0-alpha.5/Rondo-Blood-0.1.6-preview-win-x64-Setup.exe) | Windows 10/11 x64, .NET Framework 4.5+ and Microsoft [Visual C++ x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) if missing |
+| Windows | [Rondo-Blood-0.1.6-preview-win-x64-Setup.exe](https://github.com/kstepanchuk/rondo/releases/download/blood-preview-0.3.0-alpha.5/Rondo-Blood-0.1.6-preview-win-x64-Setup.exe) | Windows 10/11 x64, .NET Framework 4.6.2+ and Microsoft [Visual C++ x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) if missing |
 
 Both installers are attached to the [alpha.5 prerelease](https://github.com/kstepanchuk/rondo/releases/tag/blood-preview-0.3.0-alpha.5); alternatively, [build locally from source](#build-from-source). Verify the accompanying SHA-256 checksum first. On macOS, mount the DMG and drag **Rondo Blood Preview** into Applications. On Windows, run the matching setup and follow its instructions. Preview binaries may be ad-hoc signed or unsigned; macOS notarization and Windows signing are not implied. Only proceed with the exact artifact from the project's release that you intended to install.
 
@@ -92,7 +92,7 @@ Mac includes Finder Services, Shortcuts, Spotlight actions and a terminal CLI. W
 
 ### Shared core and familiar workflows
 
-- **Blood data and subtitle engine:** CSV ↔ JSON, CSV ↔ YAML, JSON ↔ YAML, SRT ↔ VTT; malformed inputs are rejected rather than leaving a partly written result. The initial core is deliberately limited to supported UTF-8 data (up to 32 MiB); native fallback/sheet support differs between platforms.
+- **Blood data and subtitle engine:** CSV ↔ JSON, CSV ↔ YAML, JSON ↔ YAML, SRT ↔ VTT; malformed inputs are rejected rather than leaving a partly written result. The initial core is deliberately limited to supported UTF-8 data (up to 32 MiB); native fallback/sheet support differs between platforms. YAML is an intentionally limited JSON-compatible data format, not a general YAML document round-trip; do not rely on anchors, aliases, tags, duplicate keys or non-string mapping keys.
 - **Files:** uniquely named results, ZIP creation, SHA-256, file details, text encoding tools, PDF/image conversions as supported by each system.
 - **Queue:** durable jobs and direct watch folders, bounded retry for transient failures, safe restart recovery, no repeated publication of an already committed result.
 - **Themes:** dark red/black, light white/blue, or system appearance. Windows and macOS have independent native UI implementations.
@@ -112,7 +112,7 @@ The full Windows development configuration registered 80 per-file operations and
 
 ## Privacy & safety
 
-- Conversion is local; Rondo does not send files to a cloud conversion service. External engine downloads and explicit sharing actions may use network connections. Mac's phone sharing is an explicitly selected local-network operation.
+- Conversion is local; Rondo does not send files to a cloud conversion service. External engine downloads and explicit sharing actions may use network connections. Mac phone sharing serves the selected files over tokenized, unencrypted HTTP. Use a trusted LAN only; never expose or port-forward it to the Internet, and close the share when finished.
 - Originals are preserved by default. Existing names receive suffixes; durable operations use staged, no-overwrite publication. Some user-selected file actions (such as Move) intentionally change file locations.
 - FFmpeg and Pandoc use restricted processing options where applicable; archive extraction validates paths and rejects unsafe members. These measures are not a complete sandbox. Use trusted versions of external tools and trusted input, particularly Office documents.
 - Preview auto-updates are disabled on macOS. No stable cask upgrade is required. Windows global gesture handling watches modifier taps and drag state; it does not store ordinary keystrokes in its queue or settings.
@@ -130,7 +130,7 @@ Clone/check out `experimental/blood-prerelease`, install the pinned [Blood 0.0.3
 
 Additional local engine/QA recipes are in [Bundled engines](docs/BUNDLED-ENGINES.md), [Media extras](docs/MEDIA-EXTRAS.md) and [macOS QA](docs/MACOS-QA.md). The Sequoia bottle recipe retains the genuine macOS deployment targets; no modification of binary headers is used to fake compatibility.
 
-**Windows:** use Blood 0.0.30, the matching Windows SDK/MSVC/LLVM tools, and PowerShell. For full **private local testing**, prepare verified engines with `Windows/bundle-tools.ps1`, or run `Windows/build.ps1 -BloodExe 'C:\path\to\blood.exe' -WithOffice` to download/build/test the local bundle. The external tools can be reused with `-SkipBundle`. See [Windows instructions](Windows/README.md) for engine options and test commands.
+**Windows:** use Blood 0.0.30, the matching Windows SDK/MSVC/LLVM tools, and PowerShell. For full **private local testing**, prepare verified engines with `Windows/bundle-tools.ps1`, or run `Windows/build.ps1 -BloodExe 'C:\path\to\blood.exe' -WithOffice` to download/build/test the local bundle. For a public app/Blood-only build, use `Windows/build.ps1 -Thin -BloodExe ...` in a fresh output directory and the allowlisted installer recipe. `-SkipBundle` only reuses existing local engines. Windows long paths require compatible OS policy and filesystem/engine support; Rondo does not change global policy. See [Windows instructions](Windows/README.md) for engine options and test commands.
 
 The release process is documented in [Release checklist](docs/RELEASE-CHECKLIST.md). It distinguishes local complete bundles from the public app/core-only installer. Do not tag this experimental channel with `v*`: that triggers the existing stable Mac release workflow.
 

@@ -53,6 +53,7 @@ russian.PortableConflict=В выбранной папке находится д�
 
 [Files]
 Source: "{#Payload}\Rondo.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Payload}\Rondo.exe.config"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\rondo-blood-core.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\LICENSE-Sweetch.txt"; DestDir: "{app}"; Flags: ignoreversion

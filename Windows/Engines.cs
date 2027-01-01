@@ -21,9 +21,13 @@ namespace Rondo.Windows
             string p=Path.Combine(Root,"tools",kind,exe+".exe");
             return File.Exists(p)?p:null;
         }
-        internal static readonly string Ffmpeg=Tool("ffmpeg","ffmpeg"), Ffprobe=Tool("ffmpeg","ffprobe"),
-            Pandoc=Tool("pandoc","pandoc"), SevenZip=Tool("7zip","7za"), PdfToText=Tool("poppler","pdftotext"),
-            PdfToPpm=Tool("poppler","pdftoppm"), Qpdf=Tool("qpdf","qpdf");
+        internal static string Ffmpeg {get{return Tool("ffmpeg","ffmpeg");}}
+        internal static string Ffprobe {get{return Tool("ffmpeg","ffprobe");}}
+        internal static string Pandoc {get{return Tool("pandoc","pandoc");}}
+        internal static string SevenZip {get{return Tool("7zip","7za");}}
+        internal static string PdfToText {get{return Tool("poppler","pdftotext");}}
+        internal static string PdfToPpm {get{return Tool("poppler","pdftoppm");}}
+        internal static string Qpdf {get{return Tool("qpdf","qpdf");}}
         static string FindOffice()
         {
             var portable=Path.Combine(Root,"tools","libreoffice","program","soffice.com"); if(!File.Exists(portable))portable=Tool("libreoffice","program\\soffice");
@@ -31,7 +35,7 @@ namespace Rondo.Windows
             var installed=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"LibreOffice","program","soffice.exe");
             return File.Exists(installed)?installed:null;
         }
-        internal static readonly string Office=FindOffice();
+        internal static string Office {get{return FindOffice();}}
         // Windows CommandLineToArgvW-compatible quoting; every argument is data.
         internal static string Quote(string s)
         {
@@ -134,16 +138,37 @@ namespace Rondo.Windows
             catch{return new string[0];}
         }
         static bool Has(string[] list,string name){return list.Any(l=>l.Split(new[]{' ','\t'},StringSplitOptions.RemoveEmptyEntries).Skip(1).Take(1).Contains(name));}
-        static readonly Lazy<string[]> Encoders=new Lazy<string[]>(FfEncoders), Filters=new Lazy<string[]>(FfFilters);
-        internal static bool Encoder(string name){return Has(Encoders.Value,name);}
-        internal static bool Filter(string name){return Has(Filters.Value,name);}
-        internal static readonly Lazy<Conversion[]> Catalog=new Lazy<Conversion[]>(Build);
+        static readonly object catalogLock=new object();
+        static string catalogVersion;
+        static Conversion[] cachedCatalog;
+        static string[] encoders=new string[0], filters=new string[0];
+        static string Signature(string path)
+        {
+            if(path==null)return "-";
+            try{var f=new FileInfo(path);return f.Exists?path+"|"+f.Length+"|"+f.LastWriteTimeUtc.Ticks:"-";}
+            catch(IOException){return "-";}catch(UnauthorizedAccessException){return "-";}
+        }
+        internal static bool Encoder(string name){var available=Catalog;return Has(encoders,name);}
+        internal static bool Filter(string name){var available=Catalog;return Has(filters,name);}
+        internal static Conversion[] Catalog
+        {
+            get {
+                lock(catalogLock){
+                    string version=String.Join(";",new[]{Ffmpeg,Ffprobe,Pandoc,SevenZip,PdfToText,PdfToPpm,Qpdf,Office}.Select(Signature));
+                    if(cachedCatalog==null||catalogVersion!=version){
+                        encoders=FfEncoders();filters=FfFilters();
+                        cachedCatalog=Build();catalogVersion=version;
+                    }
+                    return cachedCatalog;
+                }
+            }
+        }
         static Conversion[] Build()
         {
             var c=new List<Conversion>();
             if(Ffmpeg!=null){
                 // Formats appear only when encoders actually exist in this FFmpeg build.
-                if(Encoder("libx264")){
+                if(Has(encoders,"libx264")){
                     c.Add(Media("VIDEO","mp4","ff-mp4","MP4",Video,Append(H264,"-movflags","+faststart")));
                     c.Add(Media("VIDEO","mov","ff-mov","MOV",Video,H264));
                     c.Add(Media("VIDEO","mp4","v-720","720p",Video,Flags("-vf","scale=-2:min(720\\,ih)","-c:v","libx264","-pix_fmt","yuv420p","-crf","23","-c:a","aac","-movflags","+faststart"),WheelMode.Tools," 720p"));
@@ -153,7 +178,7 @@ namespace Rondo.Windows
                     c.Add(Make("VIDEO","mp4","v-fast","Ускорить ×2",Video,async(s,d)=>{
                         await Ff(s,d,"-vf","setpts=0.5*PTS","-af","atempo=2.0","-c:v","libx264","-crf","21","-pix_fmt","yuv420p","-c:a","aac").ConfigureAwait(false);
                     },WheelMode.Tools," x2"));
-                    if(Filter("zscale")&&Filter("tonemap")){
+                    if(Has(filters,"zscale")&&Has(filters,"tonemap")){
                         c.Add(Make("HDR","mp4","hdr-sdr","HDR → SDR",Video,async(s,d)=>{
                             // Require explicit PQ or HLG signaling rather than guessing color transfer.
                             if(Ffprobe==null)throw new IOException("Нужен ffprobe.");
@@ -163,14 +188,14 @@ namespace Rondo.Windows
                         },WheelMode.Tools," SDR"));
                     }
                 }
-                if(Encoder("libvpx-vp9"))c.Add(Media("VIDEO","webm","ff-webm","WebM",Video,Flags("-c:v","libvpx-vp9","-crf","32","-b:v","0","-c:a","libopus")));
-                if(Encoder("gif"))c.Add(Media("VIDEO","gif","ff-video-gif","GIF",Video,Flags("-vf","fps=12,scale=min(720\\,iw):-2:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse","-loop","0","-an")));
-                if(Encoder("libmp3lame"))c.Add(Media("MEDIA","mp3","ff-mp3","MP3",Video+" "+Audio,Flags("-vn","-c:a","libmp3lame","-q:a","2")));
-                if(Encoder("pcm_s16le"))c.Add(Media("MEDIA","wav","ff-wav","WAV",Audio+" "+Video,Flags("-vn","-c:a","pcm_s16le")));
-                if(Encoder("aac"))c.Add(Media("MEDIA","m4a","ff-m4a","M4A",Audio+" "+Video,Flags("-vn","-c:a","aac","-b:a","192k")));
-                if(Encoder("flac"))c.Add(Media("MEDIA","flac","ff-flac","FLAC",Audio+" "+Video,Flags("-vn","-c:a","flac")));
-                if(Encoder("libopus"))c.Add(Media("MEDIA","ogg","ff-ogg","OGG",Audio+" "+Video,Flags("-vn","-c:a","libopus","-b:a","128k")));
-                if(Encoder("hap")){
+                if(Has(encoders,"libvpx-vp9"))c.Add(Media("VIDEO","webm","ff-webm","WebM",Video,Flags("-c:v","libvpx-vp9","-crf","32","-b:v","0","-c:a","libopus")));
+                if(Has(encoders,"gif"))c.Add(Media("VIDEO","gif","ff-video-gif","GIF",Video,Flags("-vf","fps=12,scale=min(720\\,iw):-2:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse","-loop","0","-an")));
+                if(Has(encoders,"libmp3lame"))c.Add(Media("MEDIA","mp3","ff-mp3","MP3",Video+" "+Audio,Flags("-vn","-c:a","libmp3lame","-q:a","2")));
+                if(Has(encoders,"pcm_s16le"))c.Add(Media("MEDIA","wav","ff-wav","WAV",Audio+" "+Video,Flags("-vn","-c:a","pcm_s16le")));
+                if(Has(encoders,"aac"))c.Add(Media("MEDIA","m4a","ff-m4a","M4A",Audio+" "+Video,Flags("-vn","-c:a","aac","-b:a","192k")));
+                if(Has(encoders,"flac"))c.Add(Media("MEDIA","flac","ff-flac","FLAC",Audio+" "+Video,Flags("-vn","-c:a","flac")));
+                if(Has(encoders,"libopus"))c.Add(Media("MEDIA","ogg","ff-ogg","OGG",Audio+" "+Video,Flags("-vn","-c:a","libopus","-b:a","128k")));
+                if(Has(encoders,"hap")){
                     foreach(string mode in new[]{"hap","hap_alpha","hap_q"}){
                         var m=mode;
                         c.Add(Media("VIDEO","mov","ff-"+m,m=="hap"?"HAP":m=="hap_alpha"?"HAP Alpha":"HAP Q",Video+" "+Image,Flags("-vf","pad=ceil(iw/4)*4:ceil(ih/4)*4","-c:v","hap","-format",m,"-c:a","pcm_s16le"),WheelMode.Convert," "+m));
@@ -180,15 +205,15 @@ namespace Rondo.Windows
                 c.Add(Media("VIDEO","srt","v-subs","Субтитры → SRT",Video,Flags("-map","0:s:0","-c:s","srt"),WheelMode.Tools," subtitles"));
                 c.Add(Media("VIDEO","mp4","v-remux","Перепаковать MP4",Video,Flags("-map","0:v?","-map","0:a?","-c","copy","-movflags","+faststart"),WheelMode.Tools," rewrap"));
                 c.Add(Media("VIDEO","mp4","v-mute","Без звука",Video,Flags("-map","0:v","-c:v","copy","-an"),WheelMode.Tools," muted"));
-                if(Encoder("libmp3lame")){
+                if(Has(encoders,"libmp3lame")){
                     c.Add(Media("AUDIO","mp3","a-normal","Нормализация",Audio,Flags("-vn","-af","loudnorm=I=-16:LRA=11:TP=-1.5","-c:a","libmp3lame","-q:a","2"),WheelMode.Tools," normalized"));
                     c.Add(Media("AUDIO","mp3","a-mono","Моно",Audio,Flags("-vn","-ac","1","-c:a","libmp3lame","-q:a","2"),WheelMode.Tools," mono"));
                     c.Add(Media("AUDIO","mp3","a-speed","Ускорить ×2",Audio,Flags("-vn","-af","atempo=2.0","-c:a","libmp3lame","-q:a","2"),WheelMode.Tools," x2"));
                 }
-                if(Encoder("pcm_s16le"))c.Add(Media("AUDIO","wav","a-48k","WAV 48 кГц",Audio,Flags("-vn","-ar","48000","-ac","2","-c:a","pcm_s16le"),WheelMode.Tools," 48k"));
+                if(Has(encoders,"pcm_s16le"))c.Add(Media("AUDIO","wav","a-48k","WAV 48 кГц",Audio,Flags("-vn","-ar","48000","-ac","2","-c:a","pcm_s16le"),WheelMode.Tools," 48k"));
                 // Image targets: GDI+ handles simple formats; FFmpeg adds WebP/AVIF.
-                if(Encoder("libwebp"))c.Add(Media("IMAGE","webp","img-webp","WebP",Image,Flags("-frames:v","1","-c:v","libwebp","-quality","85","-an")));
-                if(Encoder("libaom-av1"))c.Add(Media("IMAGE","avif","img-avif","AVIF",Image,Flags("-frames:v","1","-c:v","libaom-av1","-crf","28","-still-picture","1","-an")));
+                if(Has(encoders,"libwebp"))c.Add(Media("IMAGE","webp","img-webp","WebP",Image,Flags("-frames:v","1","-c:v","libwebp","-quality","85","-an")));
+                if(Has(encoders,"libaom-av1"))c.Add(Media("IMAGE","avif","img-avif","AVIF",Image,Flags("-frames:v","1","-c:v","libaom-av1","-crf","28","-still-picture","1","-an")));
                 foreach(string target in new[]{"jpg","png","tiff","gif","bmp"}) {
                     string t=target;
                     c.Add(Media("IMAGE",t,"img-"+t,t.ToUpperInvariant(),Image,Flags("-frames:v","1","-update","1","-an")));
@@ -321,7 +346,14 @@ namespace Rondo.Windows
                     string output=Path.GetFullPath(Path.Combine(root,e.FullName.Replace('/',Path.DirectorySeparatorChar)));
                     if(String.IsNullOrEmpty(e.Name)){Directory.CreateDirectory(output);continue;}
                     Directory.CreateDirectory(Path.GetDirectoryName(output));
-                    using(var from=e.Open())using(var to=new FileStream(output,FileMode.CreateNew,FileAccess.Write))from.CopyTo(to);
+                    using(var from=e.Open())using(var to=new FileStream(output,FileMode.CreateNew,FileAccess.Write)){
+                        byte[] buffer=new byte[65536];long remaining=e.Length;int count;
+                        while((count=from.Read(buffer,0,buffer.Length))>0){
+                            if(count>remaining)throw new IOException("Несоответствие размера файла в ZIP.");
+                            to.Write(buffer,0,count);remaining-=count;
+                        }
+                        if(remaining!=0)throw new IOException("Неполная распаковка ZIP.");
+                    }
                 }
             }
         }
@@ -418,10 +450,11 @@ namespace Rondo.Windows
             if(new FileInfo(s).Length>32L*1024*1024)throw new IOException("Ограничение 32 МБ для текста.");
             byte[] data=File.ReadAllBytes(s);
             string content;
-            if(data.Length>=2&&data[0]==0xff&&data[1]==0xfe)content=Encoding.Unicode.GetString(data,2,data.Length-2);
-            else if(data.Length>=2&&data[0]==0xfe&&data[1]==0xff)content=Encoding.BigEndianUnicode.GetString(data,2,data.Length-2);
-            else try{content=new UTF8Encoding(false,true).GetString(data);if(content.Length>0&&content[0]=='\ufeff')content=content.Substring(1);}
-            catch(DecoderFallbackException){throw new IOException("Неизвестная кодировка; автоматически не угадываем.");}
+            try{
+                if(data.Length>=2&&data[0]==0xff&&data[1]==0xfe)content=new UnicodeEncoding(false,false,true).GetString(data,2,data.Length-2);
+                else if(data.Length>=2&&data[0]==0xfe&&data[1]==0xff)content=new UnicodeEncoding(true,false,true).GetString(data,2,data.Length-2);
+                else{content=new UTF8Encoding(false,true).GetString(data);if(content.Length>0&&content[0]=='\ufeff')content=content.Substring(1);}
+            }catch(DecoderFallbackException){throw new IOException("Повреждённая или неизвестная кодировка; автоматически не угадываем.");}
             File.WriteAllText(d,content,new UTF8Encoding(false));
         }
         internal static async Task<string> Execute(string input,Conversion format,string directory)

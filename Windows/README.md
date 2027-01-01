@@ -1,6 +1,6 @@
 # Rondo Blood Windows 0.1.4 parity preview
 
-Personal offline alpha for x64 Windows 10/11, .NET Framework 4.5+. Tested on real Windows 11 x64. No installer, administrative permissions or global PATH changes. Extract archive contents together, open Rondo.exe; close older Rondo versions from their tray first.
+Personal offline alpha for x64 Windows 10/11, .NET Framework 4.6.2+. Tested on real Windows 11 x64. No installer, administrative permissions or global PATH changes. Extract archive contents together, open Rondo.exe; close older Rondo versions from their tray first.
 - Drag a local file, tap Shift for conversions, Ctrl for tools, Alt for actions, release over operation.
 - If >8 operations, hover «Ещё» for 550 ms or scroll to the next page. In click mode, click «Ещё». Esc cancels; Ctrl+Alt+Space opens selected Explorer file (fallback Ctrl+Alt+R).
 - Main ZIP is independent. Add the separate LibreOffice engine pack by extracting into the **same root** with the application's tools directory, then restart Rondo. The fully expanded local Downloads folder already includes Office.
@@ -77,12 +77,26 @@ portable tools directory. No live queue/watch settings are modified by tests.
 | Archive | ZIP & 7z create/extract; ZIP all | Conservative path/bomb limits, no automatic password entry; neither RAR/TAR nor symlink restore |
 | Batch | ZIP all, merge PDF, collage, picture + audio | No multi-media concat yet |
 | Other | SHA256, details, UTF8 validation, UTF8/UTF16 BOM→UTF8, copy file path, open parent | No native Mac folder workflows |
-| Not yet ported | persistent queue/watch folders, retry, history, presets, interactive editors, Resolve/Arena deck, clipboard/external file promises, phone share, OCR, full e-book formats, HEIC/RAW, advanced documents | Joint Mac/Windows development continues; **not full parity**. |
+| Not yet ported | interactive editors, Resolve/Arena deck, clipboard/external file promises, phone share, OCR, full e-book formats, HEIC/RAW, advanced documents | Joint Mac/Windows development continues; **not full parity**. |
 
 ## Building
+Use PowerShell 7 and Windows SDK for the test scripts. The public thin build is `build.ps1 -Thin -BloodExe <path>` in a fresh directory, followed by `installer/build-installer.ps1`; optional-engine parity tests are skipped explicitly.
 Run build.ps1 with Blood 0.0.30; default builds five pinned core tools (7-Zip required on build machine only). Optional -WithOffice downloads signed official MSI and extracts an administrative image (not an install). -SkipBundle reuses already prepared app-private tools. -RuntimeDll accepts Microsoft-signed redistributable DLL if desired.
 Rondo.Tests.exe, Rondo.ParityTests.exe, Rondo.exe --smoke-test test entrypoints. Tests synthesize test patterns, not user media. --render-file-menu <PNG> <path> renders menu offscreen for visual inspection.
 
 ## Windows icon and package notices
 
 The embedded Rondo.ico is generated from the canonical macOS art in docs/icon.png; run make-icon.py with Pillow only if the artwork changes. The compiler embeds the icon resource, and the tray and windows load that associated icon. The build verifies Rondo, Sweetch and Blood notices, Unicode license, and the pinned package.lock. If the Blood executable is installed separately from its matching notices, supply -BloodNoticesDir with the exact installed release notices directory. Never redistribute private test engine bundles without the corresponding license audit.
+
+## Windows long paths
+
+Rondo.exe embeds an asInvoker, Windows-compatible manifest with longPathAware,
+and its adjacent Rondo.exe.config opts out of legacy .NET path handling and
+long-path blocking (.NET Framework 4.6.2+; Windows 10 version 1607+). Keep the
+configuration next to the executable. The installer and build place the
+same config in the payload, and test executables use the same switches.
+Rondo does not alter HKLM LongPathsEnabled or any global system policy.
+Windows policy, filesystem limits (individual path segments, network shares),
+the Blood subprocess and other external tools may still reject long paths.
+Use a shorter path if an external engine cannot open a long filename.
+Full public binaries remain engine-free, and the optional engines are separate.

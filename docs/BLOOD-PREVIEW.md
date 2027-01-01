@@ -16,7 +16,7 @@ compiler installed on the user's Mac to run.
 All eight routes are used through Rondo's existing menu and CLI. Rondo still
 chooses a collision-free output name and writes atomically. Legacy-encoded or
 oversized inputs (over 32 MiB), JSONL, XLSX and other formats are currently
-handled by Swift, as in the stable app. The experimental YAML engine rejects
+handled by Swift, as in the stable app. The experimental YAML engine is limited to plain JSON-compatible data; it is not a general YAML round-tripper. It rejects
 aliases, ambiguous/duplicate keys and nonfinite numbers instead of silently
 converting them to invalid JSON. Malformed input does not write an output.
 

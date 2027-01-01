@@ -8,10 +8,17 @@ command -v blood >/dev/null || { echo 'Install Blood 0.0.30 from anomalyco/blood
 [[ "$(blood --version)" = 'blood 0.0.30 '* ]] || { echo 'Blood 0.0.30 is required' >&2; exit 2; }
 mkdir -p "$(dirname "$OUT")"
 cd "$ROOT/BloodCore"
-blood check
-blood test
-blood lint
+test -f package.lock
+LOCK_SHA="$(shasum -a 256 package.lock | awk '{print $1}')"
+# Populate the verified cache before frozen operations; fetch must not alter the lock.
+blood pkg fetch
+[[ "$(shasum -a 256 package.lock | awk '{print $1}')" = "$LOCK_SHA" ]] || { echo "Blood pkg fetch changed package.lock" >&2; exit 1; }
+for verb in check test lint; do
+  blood --frozen "$verb"
+  [[ "$(shasum -a 256 package.lock | awk '{print $1}')" = "$LOCK_SHA" ]] || { echo "Blood changed package.lock during $verb" >&2; exit 1; }
+done
 # Use the locked first-party packages; no automatic dependency upgrades.
 blood --frozen build -o "$OUT"
+[[ "$(shasum -a 256 package.lock | awk '{print $1}')" = "$LOCK_SHA" ]] || { echo "Blood changed package.lock during build" >&2; exit 1; }
 "$OUT" --version
 codesign --force --options runtime --sign - "$OUT"

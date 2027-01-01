@@ -99,13 +99,24 @@ final class WatchFolders: ObservableObject {
             [rule.folder.appendingPathComponent("Done", isDirectory: true),
              rule.folder.appendingPathComponent("Готово", isDirectory: true)]
         } + [FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].appendingPathComponent("Rondo", isDirectory: true)]
+        // Index historical identities once per scan, not once per file/rule.
+        let snapshot = ledger.snapshot()
+        struct Seen: Hashable { let key: String; let path: String; let version: QueueFileVersion }
+        let seen = Set(snapshot.jobs.compactMap { job -> Seen? in
+            guard let key = job.watchKey else { return nil }
+            return Seen(key: key, path: job.sourcePath, version: job.sourceVersion)
+        })
+        var produced = snapshot.ignoredOutputs.mapValues { [$0] }
+        for job in snapshot.jobs {
+            if let path = job.outputPath, let version = job.outputVersion { produced[path, default: []].append(version) }
+            if let plan = job.plan { produced[plan.destinationPath, default: []].append(plan.version) }
+        }
         for rule in rules {
             let folder = rule.folder.resolvingSymlinksInPath()
             guard !outputRoots.contains(where: { Self.contains($0, folder) }),
-                  !folder.pathComponents.contains(where: { $0.hasPrefix(".rondo-stage-") }),
+                  !folder.pathComponents.contains(where: { $0.hasPrefix(".rondo-stage-") || $0.hasPrefix(".rondo-output-") }),
                   let entries = files(in: folder) else { continue }
             let key = rule.queueKey
-            let snapshot = ledger.snapshot()
             if snapshot.watchBaselines[key] == nil {
                 // Initial content is a baseline only once, per rule version.
                 do { try ledger.setBaseline(key, files: entries) } catch { queue.report(error) }
@@ -116,8 +127,8 @@ final class WatchFolders: ObservableObject {
             let baseline = snapshot.watchBaselines[key] ?? [:]
             for (path, version) in entries {
                 guard baseline[path] != version,
-                      !ledger.wasProduced(path, version: version),
-                      !snapshot.jobs.contains(where: { $0.watchKey == key && $0.sourcePath == path && $0.sourceVersion == version }) else {
+                      !(produced[path]?.contains(where: { $0.samePublishedFile(version) }) ?? false),
+                      !seen.contains(Seen(key: key, path: path, version: version)) else {
                     observationsForRule[path] = nil; continue
                 }
                 if let observed = observationsForRule[path], observed.version == version,

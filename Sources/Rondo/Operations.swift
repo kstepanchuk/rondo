@@ -71,7 +71,15 @@ struct Operation {
     /// A deterministic single-file output may be resumed from the durable queue.
     var durable = false
     /// Receives all dropped files at once; returns the files it produced.
-    let perform: ([URL]) throws -> [URL]
+    private let body: ([URL]) throws -> [URL]
+    init(id: String, title: String, symbol: String, interactive: Bool = false,
+         durable: Bool = false, perform: @escaping ([URL]) throws -> [URL]) {
+        self.id = id; self.title = title; self.symbol = symbol
+        self.interactive = interactive; self.durable = durable; self.body = perform
+    }
+    func perform(_ urls: [URL]) throws -> [URL] {
+        try OutputPublication.run { try body(urls) }
+    }
 }
 
 // MARK: - Catalog
@@ -360,7 +368,7 @@ enum Catalog {
                     guard let first = urls.first, let edit = AudioTags.edit(first) else { return [] }
                     // The same tags and cover go to every selected track (handy for a whole album).
                     return try urls.map { s in
-                        let d = Paths.out(for: s, ext: s.pathExtension, suffix: L(" теги", " tagged"))
+                        let d = try Paths.out(for: s, ext: s.pathExtension, suffix: L(" теги", " tagged"))
                         try AudioTags.write(s, tags: edit.tags, cover: edit.cover, to: d)
                         return d
                     }
@@ -489,7 +497,7 @@ enum Catalog {
         }
         let dup = Operation(id: "dup", title: L("Дубликат", "Duplicate"), symbol: "plus.square.on.square") { urls in
             try urls.map { s in
-                let d = Paths.unique(s.deletingLastPathComponent(),
+                let d = try Paths.result(s.deletingLastPathComponent(),
                                      s.deletingPathExtension().lastPathComponent + L(" копия", " copy"),
                                      s.pathExtension)
                 try FileManager.default.copyItem(at: s, to: d)
@@ -518,7 +526,7 @@ enum Catalog {
         Operation(id: id, title: title, symbol: symbol, durable: ext != nil && id != "stt") { urls in
             try urls.map { s in
                 let e: String? = ext == "" ? s.pathExtension : ext
-                let d = Paths.out(for: s, ext: e, suffix: suffix)
+                let d = try Paths.out(for: s, ext: e, suffix: suffix)
                 try body(s, d)
                 return d
             }
@@ -540,7 +548,7 @@ enum Catalog {
               let audio = urls.first(where: { Kind.of($0) == .audio }) else {
             throw RondoError(L("Выберите одну картинку и один аудиофайл", "Choose one image and one audio file"))
         }
-        let dest = Paths.out(for: audio, ext: "mp4", suffix: " video")
+        let dest = try Paths.out(for: audio, ext: "mp4", suffix: " video")
         try MediaExtras.pictureAudio(picture, audio: audio, to: dest)
         return [dest]
     }
@@ -575,7 +583,7 @@ enum Catalog {
                                        L("Номера через запятую, диапазоны через дефис.", "Numbers separated by commas, ranges with a dash."),
                                        placeholder: "1-3, 5") else { return [] }
             return try urls.map { s in
-                let d = Paths.out(for: s, ext: "pdf", suffix: keep ? L(" страницы ", " pages ") + pages : L(" без ", " without ") + pages)
+                let d = try Paths.out(for: s, ext: "pdf", suffix: keep ? L(" страницы ", " pages ") + pages : L(" без ", " without ") + pages)
                 try PDFTools.select(s, pages: pages, keep: keep, to: d)
                 return d
             }
@@ -587,7 +595,7 @@ enum Catalog {
         guard let text = Ask.text(L("Текст водяного знака", "Watermark text"), "",
                                   placeholder: L("ЧЕРНОВИК", "DRAFT")) else { return [] }
         return try urls.map { s in
-            let d = Paths.out(for: s, ext: "pdf", suffix: L(" со знаком", " watermarked"))
+            let d = try Paths.out(for: s, ext: "pdf", suffix: L(" со знаком", " watermarked"))
             try PDFTools.watermark(s, text: text, to: d)
             return d
         }
@@ -600,7 +608,7 @@ enum Catalog {
         guard let first = files.first, files.count > 1 else { throw RondoError(L("Нужно хотя бы два файла", "Needs at least two files")) }
         let video = Kind.of(first) == .video
         let ext = video ? "mp4" : first.pathExtension.lowercased()
-        let d = Paths.unique(Paths.dir(for: first), L("Склейка", "Joined"), ext)
+        let d = try Paths.result(Paths.dir(for: first), L("Склейка", "Joined"), ext)
         let tmp = Paths.temp()
         defer { try? FileManager.default.removeItem(at: tmp) }
 
@@ -655,7 +663,7 @@ enum Catalog {
     private static let remux = Operation(id: "remux", title: L("Перепаковать", "Rewrap"), symbol: "shippingbox.and.arrow.backward") { urls in
         try urls.map { s in
             let target = ["mp4", "m4v"].contains(s.pathExtension.lowercased()) ? "mov" : "mp4"
-            let d = Paths.out(for: s, ext: target)
+            let d = try Paths.out(for: s, ext: target)
             do {
                 try Tools.ffmpeg(["-i", s.path, "-map", "0:v?", "-map", "0:a?", "-c", "copy", "-movflags", "+faststart", d.path])
             } catch {
@@ -677,7 +685,7 @@ enum Catalog {
                   title: video ? L("Обрезать и кроп…", "Trim & crop…") : L("Обрезать…", "Trim…"),
                   symbol: video ? "crop" : "scissors", interactive: true) { urls in
             guard let s = urls.first, let r = Editor.edit(s, isVideo: video) else { return [] }
-            let d = Paths.out(for: s, ext: video ? "mp4" : s.pathExtension, suffix: L(" обрезка", " trimmed"))
+            let d = try Paths.out(for: s, ext: video ? "mp4" : s.pathExtension, suffix: L(" обрезка", " trimmed"))
             try Editor.export(s, r, to: d, isVideo: video)
             return [d]
         }
@@ -687,7 +695,7 @@ enum Catalog {
         try urls.map { s in
             let img = try PhotoCrop.upright(s)
             let r = PhotoCrop.centred(1, in: CGSize(width: img.width, height: img.height))
-            let d = Paths.out(for: s, ext: PhotoCrop.outputExt(s), suffix: L(" квадрат", " square"))
+            let d = try Paths.out(for: s, ext: PhotoCrop.outputExt(s), suffix: L(" квадрат", " square"))
             try PhotoCrop.crop(s, normalized: r, to: d)
             return d
         }
@@ -697,7 +705,7 @@ enum Catalog {
     private static let photoCrop = Operation(id: "crop", title: L("Кроп…", "Crop…"), symbol: "crop", interactive: true) { urls in
         guard let first = urls.first, let rect = PhotoCrop.edit(first) else { return [] }
         return try urls.map { s in
-            let d = Paths.out(for: s, ext: PhotoCrop.outputExt(s), suffix: L(" кроп", " crop"))
+            let d = try Paths.out(for: s, ext: PhotoCrop.outputExt(s), suffix: L(" кроп", " crop"))
             try PhotoCrop.crop(s, normalized: rect, to: d)
             return d
         }
@@ -725,7 +733,7 @@ enum Catalog {
                 if notify { DispatchQueue.main.async { Toast.show("UTF-8", sub: L("«\(s.lastPathComponent)» уже в UTF-8", "“\(s.lastPathComponent)” is already UTF-8")) } }
                 return nil
             }
-            let d = Paths.out(for: s, ext: s.pathExtension, suffix: " (UTF-8)")
+            let d = try Paths.out(for: s, ext: s.pathExtension, suffix: " (UTF-8)")
             let from = try TextEncoding.toUTF8(s, to: d)
             if notify { DispatchQueue.main.async { Toast.show("UTF-8", sub: L("Было: \(from)", "Was: \(from)")) } }
             return d
@@ -787,7 +795,7 @@ enum Catalog {
     }
 
     private static let collage = Operation(id: "collage", title: L("Коллаж", "Collage"), symbol: "square.grid.3x2") { urls in
-        let d = Paths.unique(Paths.dir(for: urls.first), L("Коллаж", "Collage"), "png")
+        let d = try Paths.result(Paths.dir(for: urls.first), L("Коллаж", "Collage"), "png")
         try Extras.collage(urls.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }, to: d)
         return [d]
     }
@@ -797,14 +805,14 @@ enum Catalog {
     }
 
     /// Folder next to the source named like the file.
-    private static func folderNextTo(_ s: URL) -> URL {
-        Paths.unique(s.deletingLastPathComponent(), s.deletingPathExtension().lastPathComponent, nil)
+    private static func folderNextTo(_ s: URL) throws -> URL {
+        try Paths.result(s.deletingLastPathComponent(), s.deletingPathExtension().lastPathComponent, nil)
     }
 
     private static let explodePDF = Operation(id: "explode", title: L("Разложить в PNG", "Explode to PNG"),
                                               symbol: "square.grid.2x2") { urls in
         try urls.map { s in
-            let dir = folderNextTo(s)
+            let dir = try folderNextTo(s)
             try PDF.explode(PDF.open(s), into: dir) { PDF.dpiSize($0) }
             return dir
         }
@@ -817,7 +825,7 @@ enum Catalog {
             defer { try? FileManager.default.removeItem(at: tmp) }
             let pdf = tmp.appendingPathComponent("slides.pdf")
             try Office.presentationToPDF(s, to: pdf)
-            let dir = folderNextTo(s)
+            let dir = try folderNextTo(s)
             try PDF.explode(PDF.open(pdf), into: dir) { PDF.slideSize($0) }
             return dir
         }
@@ -837,7 +845,7 @@ enum Catalog {
 
     private static let unpack = Operation(id: "unpack", title: L("Распаковать", "Extract"), symbol: "shippingbox") { urls in
         try urls.map { s in
-            let dir = Paths.unique(Paths.dir(for: s), s.deletingPathExtension().lastPathComponent, nil)
+            let dir = try Paths.result(Paths.dir(for: s), s.deletingPathExtension().lastPathComponent, nil)
             try ArchiveSafety.extract(s, to: dir)
             return dir
         }
@@ -846,7 +854,7 @@ enum Catalog {
     private static let mergePDF = Operation(id: "merge", title: L("Объединить в PDF", "Merge to PDF"),
                                             symbol: "rectangle.stack") { urls in
         let sorted = urls.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-        let d = Paths.unique(Paths.dir(for: urls.first), L("Объединённый", "Merged"), "pdf")
+        let d = try Paths.result(Paths.dir(for: urls.first), L("Объединённый", "Merged"), "pdf")
         try PDF.merge(sorted, to: d)
         return [d]
     }
@@ -860,7 +868,7 @@ enum Catalog {
         for u in urls {
             try FileManager.default.copyItem(at: u, to: Paths.unique(folder, u.deletingPathExtension().lastPathComponent, u.pathExtension))
         }
-        let d = Paths.unique(Paths.dir(for: urls.first), name, "zip")
+        let d = try Paths.result(Paths.dir(for: urls.first), name, "zip")
         try Tools.run("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", "--keepParent", folder.path, d.path])
         return [d]
     }

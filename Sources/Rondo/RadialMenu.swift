@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 
 /// What was dragged, as far as we can tell before the drop.
 enum Payload {
@@ -30,10 +31,35 @@ enum Payload {
             let lock = NSLock()
             let queue = OperationQueue()
             for p in promises {
+                // Promises originate from another app. Each receiver gets a
+                // private directory, not the public output folder, and each
+                // completed file is then moved with an exclusive rename.
+                let stage = Paths.output.appendingPathComponent(".rondo-promise-" + UUID().uuidString, isDirectory: true)
+                    .resolvingSymlinksInPath()
+                guard (try? FileManager.default.createDirectory(at: stage, withIntermediateDirectories: false,
+                                                                 attributes: [.posixPermissions: 0o700])) != nil else { continue }
                 group.enter()
-                p.receivePromisedFiles(atDestination: Paths.output, options: [:], operationQueue: queue) { url, err in
-                    if err == nil { lock.lock(); got.append(url); lock.unlock() }
-                    group.leave()
+                let expected = max(1, p.fileNames.count)
+                var completed = 0
+                p.receivePromisedFiles(atDestination: stage, options: [:], operationQueue: queue) { url, err in
+                    lock.lock(); defer { lock.unlock() }
+                    guard completed < expected else { return }
+                    defer {
+                        completed += 1
+                        if completed == expected {
+                            // Delete only the now empty stage. Never recursively
+                            // remove incomplete or unexpected provider files.
+                            _ = stage.path.withCString { rmdir($0) }
+                            group.leave()
+                        }
+                    }
+                    guard err == nil,
+                          url.deletingLastPathComponent().resolvingSymlinksInPath().path == stage.path else { return }
+                    let dir = Paths.output.resolvingSymlinksInPath()
+                    if let published = try? OutputPublication.moveExclusive(url, into: dir,
+                        base: url.deletingPathExtension().lastPathComponent, ext: url.pathExtension) {
+                        got.append(published)
+                    }
                 }
             }
             group.notify(queue: .main) { done(got) }
@@ -44,12 +70,18 @@ enum Payload {
         let base = L("Вложение ", "Attachment ") + stamp.string(from: Date())
         if let img = NSImage(pasteboard: pb), let tiff = img.tiffRepresentation,
            let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-            let u = Paths.unique(Paths.output, base, "png")
-            if (try? png.write(to: u)) != nil { return done([u]) }
+            if let outputs = try? OutputPublication.run({
+                let u = try Paths.result(Paths.output, base, "png")
+                try png.write(to: u)
+                return [u]
+            }) { return done(outputs) }
         }
         if let s = pb.string(forType: .string) {
-            let u = Paths.unique(Paths.output, base, "txt")
-            if (try? s.write(to: u, atomically: true, encoding: .utf8)) != nil { return done([u]) }
+            if let outputs = try? OutputPublication.run({
+                let u = try Paths.result(Paths.output, base, "txt")
+                try s.write(to: u, atomically: true, encoding: .utf8)
+                return [u]
+            }) { return done(outputs) }
         }
         done([])
     }
