@@ -25,9 +25,10 @@ $common=@('/nologo','/platform:x64','/codepage:65001','/reference:System.Windows
 if($LASTEXITCODE -ne 0){throw 'GUI build failed'}
 & "$win\pack-notices.ps1" -OutputDir $payload -BloodExe $BloodExe -BloodNoticesDir $BloodNoticesDir
 Copy-Item -LiteralPath "$PSScriptRoot\Engine-Setup.html","$win\bundle-tools.ps1" -Destination $payload
+Copy-Item -LiteralPath (Join-Path (Split-Path $ISCC -Parent) 'license.txt') -Destination (Join-Path $payload 'LICENSE-InnoSetup.txt')
 'Rondo Blood Preview 0.1.6; owned installation marker'|Set-Content -LiteralPath "$payload\rondo-preview.install" -Encoding ASCII
 @("Rondo Blood Preview 0.1.6 Windows x64", "Managed GUI SHA256: $((Get-FileHash "$payload\Rondo.exe").Hash)", "Blood core SHA256: $((Get-FileHash "$payload\rondo-blood-core.exe").Hash)", "Only Rondo and Blood binaries. Microsoft and third-party engines are separate.", "No automatic downloads, installation for current user.") | Set-Content -LiteralPath "$payload\BUILD-MANIFEST.txt" -Encoding UTF8
-$allowed=@('Rondo.exe','rondo-blood-core.exe','LICENSE','LICENSE-Sweetch.txt','LICENSE-Blood.txt','THIRD-PARTY-NOTICES.md','THIRD-PARTY-NOTICES-Blood.md','UNICODE-LICENSE.txt','package.lock','README.md','Engine-Setup.html','bundle-tools.ps1','rondo-preview.install','BUILD-MANIFEST.txt')
+$allowed=@('Rondo.exe','rondo-blood-core.exe','LICENSE','LICENSE-Sweetch.txt','LICENSE-InnoSetup.txt','LICENSE-Blood.txt','THIRD-PARTY-NOTICES.md','THIRD-PARTY-NOTICES-Blood.md','UNICODE-LICENSE.txt','package.lock','README.md','Engine-Setup.html','bundle-tools.ps1','rondo-preview.install','BUILD-MANIFEST.txt')
 $actual=Get-ChildItem -LiteralPath $payload -Force
 if($actual.Count -ne $allowed.Count -or ($actual|Where-Object {$_.PSIsContainer -or $_.Name -notin $allowed})){throw 'Installer payload allowlist violation'}
 & $ISCC "/DPayload=$payload" "/O$OutputDir" "$PSScriptRoot\Rondo.iss"

@@ -39,7 +39,7 @@ VersionInfoCompany=Kirill Stepanchuk
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
-Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"; InfoBeforeFile: "before-ru.txt"
 
 [CustomMessages]
 english.Help=Engine and setup guide
@@ -56,6 +56,7 @@ Source: "{#Payload}\Rondo.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\rondo-blood-core.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\LICENSE-Sweetch.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Payload}\LICENSE-InnoSetup.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\LICENSE-Blood.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\THIRD-PARTY-NOTICES-Blood.md"; DestDir: "{app}"; Flags: ignoreversion
