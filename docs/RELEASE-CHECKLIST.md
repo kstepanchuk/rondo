@@ -6,7 +6,7 @@
 
 - Keep `main` and its stable release channel unchanged. Review the intended experimental commit, complete tests, and scan the tracked tree **and all newly reachable commits/blobs** for credentials, personal information, build paths and accidental binary payloads. The initial review at `7a67d50` found no matches in targeted credential/path scans of 101 tracked files and 101 newly reachable source blobs; this does not prove that all secrets or vulnerabilities are absent. Review anything added later.
 - Include Rondo's [MIT license](../LICENSE), the [Sweetch MIT copyright and license](../Windows/LICENSE-Sweetch.txt), [Windows attribution](../Windows/THIRD-PARTY-NOTICES.md), the Blood lockfile and reproducible local build recipes. No test fixtures from personal files, generated executables, DMGs, installers, third-party application trees, package caches, source downloads, local logs or private manifests belong in Git.
-- Use a tag **without a `v` prefix**, for example `blood-preview-0.3.0-alpha.3`. The existing stable release workflow automatically publishes a DMG for `v*` tags. Do not trigger it. A maintainer can create an annotated, uniquely named tag at the reviewed commit, push that tag explicitly, then create a GitHub **prerelease** with **no binary assets**. The GitHub-generated source ZIP/tarball is sufficient. Verify the release is marked prerelease and does not become the latest stable release.
+- Use a tag **without a `v` prefix**, for example `blood-preview-0.3.0-alpha.4`. The existing stable release workflow automatically publishes a DMG for `v*` tags. Do not trigger it. A maintainer can create an annotated, uniquely named tag at the reviewed commit, push that tag explicitly, then create a GitHub **prerelease** with **no binary assets**. The GitHub-generated source ZIP/tarball is sufficient. Verify the release is marked prerelease and does not become the latest stable release.
 - Describe macOS (Swift/AppKit with Blood native core) and Windows (WinForms with the same Blood core, separate implementations for platform features) honestly. They are experimental, not feature-identical. Local binaries are ad-hoc signed/unsigned where applicable; static macOS deployment-target checks and Windows 11 tests are not certification for every supported OS and device.
 
 ## Build locally from reviewed source
@@ -15,7 +15,7 @@ Install the exact [Blood v0.0.30](https://github.com/anomalyco/blood/releases/ta
 
 ### macOS (Apple Silicon, target macOS 15)
 
-- Use Xcode and command line tools with Python 3.12+ for bundling. Build a minimal local preview using `./scripts/build-blood-preview.sh 0.3.0-alpha.3`; it copies the Blood core and notices but not third-party engines.
+- Use Xcode and command line tools with Python 3.12+ for bundling. Build a minimal local preview using `./scripts/build-blood-preview.sh 0.3.0-alpha.4`; it copies the Blood core and notices but not third-party engines.
 - For a complete **private local** preview, fetch the pinned Sequoia bottle inputs, build the additional HAP/HDR helper and get the signed LibreOffice/calibre DMGs from the exact declared URLs. Use the actual path to your Python executable and fresh work/output directories, e.g.:
 
 ```sh
@@ -23,7 +23,7 @@ python3.13 scripts/fetch-sequoia-bottles.py --cellar "$TMPDIR/rondo-sequoia-cell
 RONDO_MEDIA_PYTHON=python3.13 scripts/build-media-helper.sh "$TMPDIR/ffmpeg-media"
 RONDO_PYTHON=python3.13 RONDO_TARGET_MACOS=15.0 RONDO_BUNDLE_ENGINES=1 \
   RONDO_MEDIA_HELPER="$TMPDIR/ffmpeg-media" \
-  ./scripts/build-blood-preview.sh 0.3.0-alpha.3 \
+  ./scripts/build-blood-preview.sh 0.3.0-alpha.4 \
   --cellar "$TMPDIR/rondo-sequoia-cellar" --max-macos 15.0 \
   --libreoffice-dmg /path/to/LibreOffice.dmg --calibre-dmg /path/to/calibre.dmg
 ```
