@@ -49,3 +49,12 @@ verification does not substitute for testing on a real macOS 15 machine. The loc
 ad-hoc signed, not notarized. Do not publish the private local build as a
 GitHub release. Public distribution requires the exact license/source audit
 listed in the bundling document. No stable release tag or workflow is changed.
+
+## Windows x64 alpha
+
+The same `BloodCore` package is also built natively on Windows 10/11 x64.
+The first Windows alpha (0.1.0-alpha) has a separate WinForms drag-and-drop
+front end and uses the same eight data/subtitle conversions. See
+[Windows/README.md](../Windows/README.md) for running, compiling and tests.
+It does not yet include media, image, PDF or Office converters or the Mac
+radial menu. Both front ends are experimental; no stable release is replaced.

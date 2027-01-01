@@ -29,4 +29,3 @@ CLI also available:
 .\rondo-blood-core.exe csv-to-json 'C:\path\data.csv'
 ```
 The CLI writes UTF-8 to standard output; GUI writes those original output bytes to disk.
-

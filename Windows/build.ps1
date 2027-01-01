@@ -33,4 +33,3 @@ if ($LASTEXITCODE -ne 0) { throw 'Integration tests failed' }
 $p = Start-Process -FilePath $app -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden
 if ($p.ExitCode -ne 0) { throw 'WinForms startup smoke test failed' }
 Write-Host 'Blood tests, all 8 integration conversions and WinForms startup smoke test passed.'
-
