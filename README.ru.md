@@ -178,3 +178,5 @@ ZIP, AirDrop, **«На телефон»** (QR-код, локальный Wi-Fi, 
 
 Идея вдохновлена [Sweetch](https://github.com/krllmrzv/Sweetch) (@mmmorozov), [Filee](https://github.com/KnifeLemon/Filee) и [Tangerine](https://tangerineformac.com). Код написан с нуля.
 
+
+Экспериментальная сборка на Blood: [инструкция и ограничения](docs/BLOOD-PREVIEW.md).

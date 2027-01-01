@@ -1,0 +1,49 @@
+# Rondo Blood Preview (0.3.0-alpha.1)
+
+This is an experimental, separately installed Apple Silicon version of Rondo.
+It is **not** a full rewrite: the native menu, drag-and-drop, AppKit/SwiftUI,
+Shortcuts and macOS frameworks remain in Swift. The first Blood module is a
+compiled native executable. Rondo invokes the bundled executable directly,
+never a helper discovered on PATH. The application does not need the Blood
+compiler installed on the user's Mac to run.
+
+## Migrated to Blood 0.0.30
+
+- CSV/TSV ↔ JSON, CSV/TSV → YAML and YAML → CSV.
+- JSON ↔ YAML using the pinned upstream CSV and YAML parsers.
+- SRT ↔ VTT subtitle conversions.
+
+All eight routes are used through Rondo's existing menu and CLI. Rondo still
+chooses a collision-free output name and writes atomically. Legacy-encoded or
+oversized inputs (over 32 MiB), JSONL, XLSX and other formats are currently
+handled by Swift, as in the stable app. The experimental YAML engine rejects
+aliases, ambiguous/duplicate keys and nonfinite numbers instead of silently
+converting them to invalid JSON. Malformed input does not write an output.
+
+## Build and test
+
+Install Blood 0.0.30 and Xcode command line tools. The signed compiler helper
+has a minimum of macOS 15 (ARM64). The preview's name, app identifier and
+preferences are distinct from the stable app; auto-updates are disabled.
+Run one instance at a time to avoid overlapping global drag monitors.
+
+```bash
+./scripts/build-blood-preview.sh 0.3.0-alpha.1
+./scripts/test-blood-preview.sh 'dist-blood/Rondo Blood Preview.app'
+```
+
+Optional: build a private standalone preview including every supported
+external executable. See [BUNDLED-ENGINES.md](BUNDLED-ENGINES.md) for audited
+inputs, provenance, smoke tests and mandatory redistribution gate.
+
+```bash
+RONDO_BUNDLE_ENGINES=1 ./scripts/build-blood-preview.sh 0.3.0-alpha.1 \
+  --libreoffice-dmg /path/to/LibreOffice.dmg --calibre-dmg /path/to/calibre.dmg
+```
+
+The local Homebrew toolchain on macOS 27.2 produces a fully bundled ARM64
+preview requiring macOS 27.2. It is for local testing only. An older macOS
+build needs compatible engines and fresh verification. The local bundle is
+ad-hoc signed, not notarized. Do not publish the private local build as a
+GitHub release. Public distribution requires the exact license/source audit
+listed in the bundling document. No stable release tag or workflow is changed.

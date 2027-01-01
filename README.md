@@ -179,3 +179,5 @@ Contributions are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
 Inspired by [Sweetch](https://github.com/krllmrzv/Sweetch) (@mmmorozov), [Filee](https://github.com/KnifeLemon/Filee) and [Tangerine](https://tangerineformac.com). The code is written from scratch.
 
 MIT License.
+
+Experimental Blood preview: see [docs/BLOOD-PREVIEW.md](docs/BLOOD-PREVIEW.md).
