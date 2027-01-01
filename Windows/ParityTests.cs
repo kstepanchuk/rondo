@@ -28,9 +28,10 @@ namespace Rondo.Windows
         }
         static string MakeOfficeFixture(string dir,string input,string filter){
             string output=Path.Combine(dir,"fixture-"+Guid.NewGuid().ToString("N"));
-            string profile=Path.Combine(dir,"profile-"+Guid.NewGuid().ToString("N"));
+            string profile=Path.Combine(Path.GetTempPath(),"RQA-"+Guid.NewGuid().ToString("N").Substring(0,8));
             Directory.CreateDirectory(output);Directory.CreateDirectory(profile);
-            Exec(Engines.Office,"-env:UserInstallation="+new Uri(profile+Path.DirectorySeparatorChar).AbsoluteUri,"--headless","--convert-to",filter,"--outdir",output,input);
+            try { Exec(Engines.Office,"-env:UserInstallation="+new Uri(profile+Path.DirectorySeparatorChar).AbsoluteUri,"--headless","--convert-to",filter,"--outdir",output,input); }
+            finally { for(int i=0;i<8;i++){try{if(Directory.Exists(profile))Directory.Delete(profile,true);break;}catch(IOException){System.Threading.Thread.Sleep(200);}catch(UnauthorizedAccessException){System.Threading.Thread.Sleep(200);}} }
             return Directory.GetFiles(output).Single();
         }
         static void Main(string[] args)

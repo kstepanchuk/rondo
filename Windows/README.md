@@ -82,3 +82,7 @@ portable tools directory. No live queue/watch settings are modified by tests.
 ## Building
 Run build.ps1 with Blood 0.0.30; default builds five pinned core tools (7-Zip required on build machine only). Optional -WithOffice downloads signed official MSI and extracts an administrative image (not an install). -SkipBundle reuses already prepared app-private tools. -RuntimeDll accepts Microsoft-signed redistributable DLL if desired.
 Rondo.Tests.exe, Rondo.ParityTests.exe, Rondo.exe --smoke-test test entrypoints. Tests synthesize test patterns, not user media. --render-file-menu <PNG> <path> renders menu offscreen for visual inspection.
+
+## Windows icon and package notices
+
+The embedded Rondo.ico is generated from the canonical macOS art in docs/icon.png; run make-icon.py with Pillow only if the artwork changes. The compiler embeds the icon resource, and the tray and windows load that associated icon. The build verifies Rondo, Sweetch and Blood notices, Unicode license, and the pinned package.lock. If the Blood executable is installed separately from its matching notices, supply -BloodNoticesDir with the exact installed release notices directory. Never redistribute private test engine bundles without the corresponding license audit.

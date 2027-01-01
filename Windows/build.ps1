@@ -4,6 +4,7 @@ param(
     [string]$OutputDir=(Join-Path $PSScriptRoot '..\dist-blood-windows'),
     [switch]$SkipBundle,
     [switch]$WithOffice,
+    [string]$BloodNoticesDir,
     [string]$RuntimeDll
 )
 $ErrorActionPreference='Stop'
@@ -46,4 +47,5 @@ if($LASTEXITCODE -ne 0){throw 'Queue tests compile failed'}
 & "$PSScriptRoot\test-durable-queue.ps1" -OutputDir $OutputDir
 $p=Start-Process -FilePath $app -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden
 if($p.ExitCode -ne 0){throw 'WinForms startup smoke test failed'}
-Write-Host 'Blood tests, Windows integration and parity tests, WinForms startup smoke test passed.'
+& "$PSScriptRoot\pack-notices.ps1" -OutputDir $OutputDir -BloodExe $BloodExe -BloodNoticesDir $BloodNoticesDir
+Write-Host 'Blood tests, Windows integration and parity tests, WinForms startup smoke test and root notices verified.'
