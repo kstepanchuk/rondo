@@ -157,10 +157,21 @@ namespace Rondo.Windows
     {
         [STAThread] static void Main(string[] args)
         {
+            Native.SetProcessDPIAware();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            if (args.Length == 1 && args[0] == "--smoke-test") { using (var main = new MainForm()) { var handle = main.Handle; Environment.ExitCode = handle != IntPtr.Zero ? 0 : 1; } return; }
-            Application.Run(new MainForm());
+            if (args.Length == 1 && args[0] == "--smoke-test") {
+                using (var wheel = new RadialWheel((files,format)=>{}))
+                using (var main = new MainForm()) {
+                    Environment.ExitCode = wheel.Handle != IntPtr.Zero && main.Handle != IntPtr.Zero && RadialWheel.SectorIndex(190,60,2)==0 && RadialWheel.SectorIndex(190,190,2)==-1 ? 0 : 1;
+                }
+                return;
+            }
+            if(args.Length==2&&args[0]=="--render-menu"){
+                using(var wheel=new RadialWheel((files,format)=>{}))wheel.RenderTest(args[1],new[]{"Пример.csv"},0);
+                return;
+            }
+            Application.Run(new RondoContext(args));
         }
     }
 }

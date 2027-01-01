@@ -12,6 +12,10 @@ namespace Rondo.Windows
         static readonly Encoding Utf8 = new UTF8Encoding(false,true);
         static void Main(string[] args)
         {
+            Assert(RadialWheel.ForFiles(new[]{"test.csv"}).Length==2,"radial CSV has two options");
+            Assert(RadialWheel.ForFiles(new[]{"a.csv","b.srt"}).Length==0,"radial mixed files are not offered incompatible conversions");
+            Assert(RadialWheel.ForFiles(new[]{"a.yml"}).Length==2,"radial .yml alias");
+            Assert(RadialWheel.SectorIndex(310,190,2)==0 && RadialWheel.SectorIndex(70,190,2)==1 && RadialWheel.SectorIndex(190,190,2)==-1 && RadialWheel.SectorIndex(190,400,2)==-1,"radial clockwise hit-testing and cancel zone");
             string dir = Path.Combine(Path.GetTempPath(), "Rondo тест " + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             try {

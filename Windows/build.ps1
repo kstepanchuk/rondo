@@ -21,12 +21,13 @@ try {
 
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $main = Join-Path $PSScriptRoot 'Rondo.cs'
+$radial = Join-Path $PSScriptRoot 'Radial.cs'
 $tests = Join-Path $PSScriptRoot 'Tests.cs'
 $app = Join-Path $OutputDir 'Rondo.exe'
 $testExe = Join-Path $OutputDir 'Rondo.Tests.exe'
-& $csc /nologo /target:winexe /platform:x64 /codepage:65001 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /out:$app $main
+& $csc /nologo /target:winexe /platform:x64 /codepage:65001 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:Microsoft.CSharp.dll /out:$app $main $radial
 if ($LASTEXITCODE -ne 0) { throw 'GUI build failed' }
-& $csc /nologo /target:exe /platform:x64 /codepage:65001 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /main:Rondo.Windows.Tests /out:$testExe $main $tests
+& $csc /nologo /target:exe /platform:x64 /codepage:65001 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:Microsoft.CSharp.dll /main:Rondo.Windows.Tests /out:$testExe $main $radial $tests
 if ($LASTEXITCODE -ne 0) { throw 'Integration test build failed' }
 & $testExe
 if ($LASTEXITCODE -ne 0) { throw 'Integration tests failed' }
