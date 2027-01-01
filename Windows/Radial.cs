@@ -489,6 +489,7 @@ namespace Rondo.Windows
             menu.Items.Add("Очередь и папки…",null,(s,e)=>ShowQueue());
             menu.Items.Add("Обычное окно",null,(s,e)=>Fallback());
             menu.Items.Add("Как пользоваться",null,(s,e)=>Help());
+            menu.Items.Add("Движки и форматы…",null,(s,e)=>ShowEngines());
             pause=new ToolStripMenuItem("Приостановить жесты"){CheckOnClick=true};
             pause.CheckedChanged+=(s,e)=>{paused=pause.Checked;if(paused&&wheel.Visible&&wheel.Dragging)wheel.Dismiss();};
             menu.Items.Add(pause);menu.Items.Add(new ToolStripSeparator());
@@ -525,6 +526,13 @@ namespace Rondo.Windows
             else tray.ShowBalloonTip(3500,"Rondo",input.Running?"Перетащите файл и кратко нажмите Shift. Ctrl — инструменты, Alt — действия.":"Глобальные жесты недоступны; используйте горячую клавишу или меню в трее.",ToolTipIcon.Info);
         }
         void Help(){MessageBox.Show("Начните перетаскивать файл, кратко нажмите и отпустите Shift — круг конвертаций появляется у курсора.\nCtrl — инструменты, Alt — действия. Повторный тап того же модификатора показывает последнее действие.\n\nОтпустите файл над сектором. "+(key.Registered?key.Shortcut:"Меню в трее")+" открывает меню выбранных файлов. Tab переключает кольца, стрелки и Enter выбирают сектор. Esc отменяет. Если секторов много, колесо мыши или сектор «Ещё» переключает страницу.\nИсходники не перезаписываются. Результаты рядом с ними.","Rondo",MessageBoxButtons.OK,MessageBoxIcon.Information);}
+        void ShowEngines(){
+            string guide=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Engine-Setup.html");
+            string status=String.Join("\n",new[]{"Blood: "+(Core.BloodAvailable?"доступен":"недоступен"),"FFmpeg: "+(Engines.Ffmpeg!=null?"найден":"не найден"),"Pandoc: "+(Engines.Pandoc!=null?"найден":"не найден"),"7-Zip: "+(Engines.SevenZip!=null?"найден":"не найден"),"Poppler: "+(Engines.PdfToPpm!=null&&Engines.PdfToText!=null?"найден":"не найден"),"qpdf: "+(Engines.Qpdf!=null?"найден":"не найден"),"LibreOffice: "+(Engines.Office!=null?"найден":"не найден"),"Доступные одиночные операции: "+Core.AllFormats.Length});
+            bool available=File.Exists(guide);
+            var choice=MessageBox.Show(status+(available?"\n\nОткрыть инструкцию по подключению?":"\n\nИнструкция: Windows/README.md в репозитории Rondo."),"Rondo · движки",available?MessageBoxButtons.YesNo:MessageBoxButtons.OK,MessageBoxIcon.Information);
+            if(available&&choice==DialogResult.Yes)try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(guide){UseShellExecute=true});}catch(Exception e){MessageBox.Show(e.Message,"Rondo",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+        }
         void Selected()
         {
             if(paused)return;

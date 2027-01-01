@@ -20,13 +20,14 @@ namespace Rondo.Windows
         const int MaxRows=100000,MaxCols=1024,MaxCells=1000000;
         internal static Conversion[] Operations()
         {
-            return new[]{
+            var ops=new[]{
                 new Conversion("CSV","xlsx","csv-xlsx","XLSX","csv",(s,d)=>Task.Run(()=>CsvXlsx(s,d)),WheelMode.Convert,"","Таблица"),
                 new Conversion("XLSX","csv","xlsx-csv","CSV","xlsx",(s,d)=>Task.Run(()=>XlsxCsv(s,d)),WheelMode.Convert,"","Первый лист"),
                 new Conversion("DATA","xlsx","data-xlsx","XLSX","json yaml yml",DataXlsx,WheelMode.Convert,"","Таблица"),
                 new Conversion("XLSX","json","xlsx-json","JSON","xlsx",(s,d)=>XlsxData(s,d,"json"),WheelMode.Convert,"","Первый лист"),
                 new Conversion("XLSX","yaml","xlsx-yaml","YAML","xlsx",(s,d)=>XlsxData(s,d,"yaml"),WheelMode.Convert,"","Первый лист")
             };
+            return Core.BloodAvailable?ops:ops.Take(2).ToArray();
         }
         static async Task DataXlsx(string s,string d)
         {

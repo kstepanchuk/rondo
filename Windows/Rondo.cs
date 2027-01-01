@@ -28,7 +28,17 @@ namespace Rondo.Windows
             new Conversion("yaml","json"), new Conversion("json","yaml"),
             new Conversion("csv","yaml"), new Conversion("yaml","csv")
         };
-        internal static Conversion[] AllFormats { get {return Formats.Concat(Engines.Catalog.Value).ToArray();} }
+        static readonly Lazy<bool> BloodReady=new Lazy<bool>(DetectBlood);
+        internal static bool BloodAvailable { get { return BloodReady.Value; } }
+        static bool DetectBlood()
+        {
+            string root=AppDomain.CurrentDomain.BaseDirectory, exe=Path.Combine(root,"rondo-blood-core.exe");
+            if(!File.Exists(exe))return false;
+            if(!File.Exists(Path.Combine(root,"vcruntime140.dll"))&&!File.Exists(Path.Combine(Environment.SystemDirectory,"vcruntime140.dll")))return false;
+            try{return Engines.Run(exe,new[]{"--version"},5).GetAwaiter().GetResult().Contains("rondo-blood-core");}
+            catch{return false;}
+        }
+        internal static Conversion[] AllFormats { get {return (BloodAvailable?Formats:new Conversion[0]).Concat(Engines.Catalog.Value).ToArray();} }
         internal static bool Matches(string input, Conversion format)
         {
             string ext = Path.GetExtension(input).TrimStart('.').ToLowerInvariant();
@@ -41,6 +51,7 @@ namespace Rondo.Windows
         internal static async Task<string> ConvertAsync(string input, Conversion format, string directory)
         {
             if(format.Handler!=null)return await Engines.Execute(input,format,directory);
+            if(!BloodAvailable)throw new IOException("Ядро Blood недоступно. Проверьте Microsoft Visual C++ x64 в инструкции по движкам и перезапустите Rondo.");
             var file = new FileInfo(input);
             if (!file.Exists || !Matches(input, format)) throw new IOException("Неподходящий или недоступный исходный файл.");
             if (file.Length > 32L * 1024 * 1024) throw new IOException("Ограничение альфа-версии: 32 МБ на файл.");
@@ -98,7 +109,7 @@ namespace Rondo.Windows
         internal MainForm(WinQueueManager manager=null, Action openQueue=null)
         {
             durable=manager;showQueue=openQueue;
-            Text = "Rondo · Windows alpha"; Icon=AppIcon.Value;
+            Text = "Rondo · Blood Preview"; Icon=AppIcon.Value;
             Width = 760; Height = 620; MinimumSize = new Size(600, 510);
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.Dpi; Font = new Font("Segoe UI", 10F);
@@ -211,6 +222,10 @@ namespace Rondo.Windows
                         Environment.ExitCode=0;
                     }
                 }catch(Exception e){Console.Error.WriteLine(e);Environment.ExitCode=1;}return;
+            }
+            if(args.Length==2&&args[0]=="--capabilities"){
+                File.WriteAllLines(args[1],new[]{"Blood="+Core.BloodAvailable,"FFmpeg="+(Engines.Ffmpeg!=null),"Pandoc="+(Engines.Pandoc!=null),"7-Zip="+(Engines.SevenZip!=null),"Poppler="+(Engines.PdfToPpm!=null&&Engines.PdfToText!=null),"qpdf="+(Engines.Qpdf!=null),"LibreOffice="+(Engines.Office!=null),"Operations="+Core.AllFormats.Length}.Concat(Core.AllFormats.Select(f=>f.Command)),new UTF8Encoding(false));
+                return;
             }
             if (args.Length == 1 && args[0] == "--smoke-test") {
                 using (var wheel = new RadialWheel((files,format)=>{}))

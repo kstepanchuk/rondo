@@ -1,0 +1,10 @@
+Rondo Blood Preview • 0.1.6
+
+Windows 10/11 x64 • per-user installation
+A circular file conversion menu and durable local queue.
+
+This experimental installer contains the Rondo app and Blood core, not the third-party media/Office engine binaries. It installs no services, does not auto-start and requires no administrator privileges. The app detects locally available optional engines.
+
+Additional tools (FFmpeg, Pandoc, 7-Zip, Poppler, qpdf, LibreOffice) can be installed separately, using the included setup guide. The Microsoft Visual C++ x64 Redistributable is required for Blood and some external engines; use the official Microsoft package if it is missing. No automatic download is performed here.
+
+Existing portable copies and personal settings remain unchanged. The source and outputs are not overwritten.
