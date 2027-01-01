@@ -25,8 +25,8 @@ if($RuntimeDll){
     Copy-Item -LiteralPath $RuntimeDll -Destination (Join-Path $OutputDir 'vcruntime140.dll')
 }
 $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$files=@('Rondo.cs','Radial.cs','Engines.cs','Tables.cs','BatchTools.cs')|ForEach-Object{Join-Path $PSScriptRoot $_}
-$common=@('/nologo','/platform:x64','/codepage:65001','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:Microsoft.CSharp.dll','/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll','/reference:System.Xml.Linq.dll')
+$files=@('Rondo.cs','Radial.cs','Engines.cs','Tables.cs','BatchTools.cs','DurableQueue.cs','QueueManager.cs')|ForEach-Object{Join-Path $PSScriptRoot $_}
+$common=@('/nologo','/platform:x64','/codepage:65001','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:Microsoft.CSharp.dll','/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll','/reference:System.Xml.Linq.dll','/reference:System.Runtime.Serialization.dll')
 $app=Join-Path $OutputDir 'Rondo.exe'
 & $csc @common /target:winexe "/out:$app" @files
 if($LASTEXITCODE -ne 0){throw 'GUI build failed'}
@@ -40,6 +40,10 @@ $test=Join-Path $OutputDir 'Rondo.ParityTests.exe'
 if($LASTEXITCODE -ne 0){throw 'Parity test compile failed'}
 & $test
 if($LASTEXITCODE -ne 0){throw 'Parity tests failed'}
+$queueTest=Join-Path $OutputDir 'Rondo.QueueTests.exe'
+& $csc @common /target:exe /main:Rondo.Windows.DurableQueueTests "/out:$queueTest" "$PSScriptRoot\DurableQueue.cs" "$PSScriptRoot\DurableQueueTests.cs"
+if($LASTEXITCODE -ne 0){throw 'Queue tests compile failed'}
+& "$PSScriptRoot\test-durable-queue.ps1" -OutputDir $OutputDir
 $p=Start-Process -FilePath $app -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden
 if($p.ExitCode -ne 0){throw 'WinForms startup smoke test failed'}
 Write-Host 'Blood tests, Windows integration and parity tests, WinForms startup smoke test passed.'

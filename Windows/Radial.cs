@@ -472,6 +472,9 @@ namespace Rondo.Windows
         readonly ToolStripMenuItem pause;
         MainForm fallback;
         Form settings;
+        WinQueueManager durable;
+        WinQueueForm queueWindow;
+        string queueError;
         bool paused,cancelled;
         int running;
         readonly string preference=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"Rondo","windows-theme.txt");
@@ -483,6 +486,7 @@ namespace Rondo.Windows
             menu.Items.Add("Меню для буфера обмена",null,(s,e)=>ClipboardWheel());
             menu.Items.Add("Настройки…",null,(s,e)=>Settings());
             menu.Items.Add("Выбрать файлы…",null,(s,e)=>Pick());
+            menu.Items.Add("Очередь и папки…",null,(s,e)=>ShowQueue());
             menu.Items.Add("Обычное окно",null,(s,e)=>Fallback());
             menu.Items.Add("Как пользоваться",null,(s,e)=>Help());
             pause=new ToolStripMenuItem("Приостановить жесты"){CheckOnClick=true};
@@ -493,6 +497,18 @@ namespace Rondo.Windows
             tray.DoubleClick+=(s,e)=>Settings();
             key=new HotKeyWindow(Selected);
             dispatch=new Control();var handle=dispatch.Handle;
+            try{
+                durable=new WinQueueManager(WinQueueManager.DefaultDirectory);
+                durable.Changed+=()=>QueueUI(()=>{if(queueWindow!=null&&!queueWindow.IsDisposed&&queueWindow.Visible)queueWindow.RefreshState();});
+                durable.Error+=message=>QueueUI(()=>{queueError=message;tray.ShowBalloonTip(4000,"Rondo",message,ToolTipIcon.Warning);});
+                durable.Completed+=job=>QueueUI(()=>{
+                    if(job.Phase==WinJobPhase.Succeeded&&job.WatchKey==null){
+                        var f=WinQueueManager.Find(job.Operation);if(f!=null)wheel.Last=new WheelCommand(f.Command,f.Title,f.Detail,"\uE8A5",f);
+                        tray.ShowBalloonTip(3500,"Rondo · готово",Path.GetFileName(job.Output),ToolTipIcon.Info);
+                    }else if(job.Phase==WinJobPhase.Failed)tray.ShowBalloonTip(4000,"Rondo · ошибка",Path.GetFileName(job.Source)+": "+job.Note,ToolTipIcon.Warning);
+                });
+                durable.Start();
+            }catch(Exception ex){queueError=ex.Message;}
             closeTimer=new System.Windows.Forms.Timer{Interval=500};closeTimer.Tick+=(s,e)=>{closeTimer.Stop();if(wheel.Visible&&wheel.Dragging&&!wheel.Finalizing)wheel.Dismiss();};
             input=new GestureInput(dispatch);
             input.Tapped+=(mode,point)=>{
@@ -545,9 +561,16 @@ namespace Rondo.Windows
             var buttons=new FlowLayoutPanel{Dock=DockStyle.Fill};var pick=new Button{Text="Выбрать файлы…",AutoSize=true};pick.Click+=(s,e)=>{settings.Hide();Pick();};var form=new Button{Text="Обычное окно",AutoSize=true};form.Click+=(s,e)=>Fallback();buttons.Controls.AddRange(new Control[]{pick,form});p.Controls.Add(buttons,0,6);
             settings.Show();settings.Activate();
         }
+        void QueueUI(Action action){try{if(dispatch.IsHandleCreated&&!dispatch.IsDisposed)dispatch.BeginInvoke(action);}catch(InvalidOperationException){}}
+        void ShowQueue(){
+            if(durable==null){MessageBox.Show(queueError??"Очередь недоступна. Закройте другую копию Rondo.","Rondo",MessageBoxButtons.OK,MessageBoxIcon.Warning);return;}
+            if(queueWindow==null||queueWindow.IsDisposed)queueWindow=new WinQueueForm(durable);
+            queueWindow.RefreshState();queueWindow.Show();queueWindow.Activate();
+        }
+        void NoteOutput(string p){try{if(durable!=null)durable.NoteOutput(p);}catch(Exception ex){queueError=ex.Message;}}
         void Fallback()
         {
-            if(fallback==null||fallback.IsDisposed)fallback=new MainForm();
+            if(fallback==null||fallback.IsDisposed)fallback=new MainForm(durable,ShowQueue);
             fallback.Show();fallback.Activate();
         }
         internal static string Hash(string path)
@@ -566,7 +589,7 @@ namespace Rondo.Windows
             if(op.Conversion!=null){await ConvertFiles(files,op);return;}
             running++;
             try{
-                if(BatchTools.IsBatch(op.Id)){var output=await BatchTools.Execute(files,op.Id);tray.ShowBalloonTip(4000,"Rondo",Path.GetFileName(output),ToolTipIcon.Info);} else if(op.Id=="path"){Clipboard.SetText(String.Join(Environment.NewLine,files));tray.ShowBalloonTip(3000,"Rondo","Путь скопирован.",ToolTipIcon.Info);}
+                if(BatchTools.IsBatch(op.Id)){var output=await BatchTools.Execute(files,op.Id);NoteOutput(output);tray.ShowBalloonTip(4000,"Rondo",Path.GetFileName(output),ToolTipIcon.Info);} else if(op.Id=="path"){Clipboard.SetText(String.Join(Environment.NewLine,files));tray.ShowBalloonTip(3000,"Rondo","Путь скопирован.",ToolTipIcon.Info);}
                 else if(op.Id=="folder"){
                     foreach(var folder in files.Select(Path.GetDirectoryName).Distinct(StringComparer.OrdinalIgnoreCase)){
                         if(Directory.Exists(folder))System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe","\""+folder+"\""){UseShellExecute=false});
@@ -586,10 +609,18 @@ namespace Rondo.Windows
         }
         async Task ConvertFiles(string[] files,WheelCommand op)
         {
+            if(WinQueueManager.Eligible(op.Conversion)){
+                try{
+                    if(durable==null)throw new IOException(queueError??"Очередь недоступна. Закройте другую копию Rondo.");
+                    var added=durable.Submit(files,op.Conversion,null);
+                    tray.ShowBalloonTip(2500,"Rondo · очередь","Добавлено: "+added.Count+(added.Count<files.Length?" · Пропущено: "+(files.Length-added.Count):""),ToolTipIcon.Info);
+                }catch(Exception e){MessageBox.Show(e.Message,"Rondo",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+                return;
+            }
             running++;int ok=0;var messages=new List<string>();
             try{
                 foreach(var path in files){
-                    try{var output=await Core.ConvertAsync(path,op.Conversion,null);ok++;messages.Add(output);}
+                    try{var output=await Core.ConvertAsync(path,op.Conversion,null);ok++;messages.Add(output);NoteOutput(output);}
                     catch(Exception ex){messages.Add(Path.GetFileName(path)+": "+ex.Message);}
                 }
                 if(ok==files.Length){wheel.Last=op;tray.ShowBalloonTip(4000,"Rondo · готово",files.Length==1?Path.GetFileName(messages[0]):ok+" файлов",ToolTipIcon.Info);}
@@ -599,6 +630,8 @@ namespace Rondo.Windows
         void Quit(){if(running>0){tray.ShowBalloonTip(2500,"Rondo","Дождитесь завершения конвертации.",ToolTipIcon.Info);return;}ExitThread();}
         protected override void ExitThreadCore()
         {
+            if(durable!=null)durable.Dispose();
+            if(queueWindow!=null&&!queueWindow.IsDisposed)queueWindow.Dispose();
             input.Dispose();closeTimer.Stop();closeTimer.Dispose();key.Dispose();wheel.Dispose();dispatch.Dispose();
             if(settings!=null&&!settings.IsDisposed)settings.Dispose();
             if(fallback!=null&&!fallback.IsDisposed)fallback.Dispose();

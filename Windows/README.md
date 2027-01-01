@@ -1,4 +1,4 @@
-# Rondo Blood Windows 0.1.3 parity preview
+# Rondo Blood Windows 0.1.4 parity preview
 
 Personal offline alpha for x64 Windows 10/11, .NET Framework 4.5+. Tested on real Windows 11 x64. No installer, administrative permissions or global PATH changes. Extract archive contents together, open Rondo.exe; close older Rondo versions from their tray first.
 - Drag a local file, tap Shift for conversions, Ctrl for tools, Alt for actions, release over operation.
@@ -8,8 +8,60 @@ Personal offline alpha for x64 Windows 10/11, .NET Framework 4.5+. Tested on rea
 - All tool executables are app-local; no downloads on runtime. Existing installed LibreOffice is detected only from its standard location if local engine absent.
 - Private testing only: complete corresponding source, dependency licenses and distribution audit required before any public binary release. See THIRD-PARTY-NOTICES.md and bundle-tools.ps1.
 
+## Durable queue and watch folders (0.1.4)
+
+Select a regular local file in the existing radial wheel or ordinary window,
+then choose its format. The app persists eligible one-file operations in the
+queue before starting them. The tray menu **Очередь и папки…** shows processing,
+attempts, failures, results, retry, retry stopped entries and cancellation.
+A batch with several inputs is split into independent entries. Closing Rondo
+while the queue is running is safe: a new launch recovers interrupted entries,
+with fresh input checks. Completed inputs are not repeated. The wheel's gesture,
+theme and format selection remain unchanged; repeat-last tracks successful
+interactive conversions.
+
+Use the second tab **Папки-наблюдатели** to select a conversion and a folder.
+New or changed direct files are added after their size, file identity and
+timestamps are unchanged for 2 seconds. Files already present when a new rule is
+created form a persisted baseline; files arriving while Rondo is closed are
+processed after restart. Results are saved in that folder's **Done** subfolder.
+This subfolder, hidden staging folders and recorded outputs are excluded from
+monitoring. Removing a rule stops new submissions; queued work remains visible.
+The settling interval is a heuristic, not a guarantee that a writer will never
+resume; the file's identity is checked again before and after the operation.
+
+The queue uses an exclusive journal lock, atomically replaced and flushed JSON
+in LocalAppData/Rondo/Queue-v1, and private per-attempt staging on the destination
+volume. A durable manifest records the output identity before no-overwrite
+File.Move. Recovery verifies that identity if a process died after the move.
+Transient sharing/busy errors use backoff (2 and 8 seconds, maximum 3 attempts).
+Invalid input, altered source, changed application/engine configuration,
+missing tools and other permanent failures need explicit retry. The original
+source version must still match. Cancellation prevents publication if processing
+is still running; once publication starts it completes atomically. An orphaned
+hidden stage from an abrupt process exit is never reused. Ordinary process
+restart is supported; sudden storage failures and network filesystem semantics
+are not guaranteed. Tested on local Windows 11 x64 storage.
+
+**Scope:** 75 of the 80 registered single operations with the full verified
+engine bundle can be journaled: only operations with one ordinary file output.
+Folder-output operations (unpack ZIP/7z, split/explode PDF, PNG slides) and the
+four multi-source batch operations remain immediate. Clipboard and other
+interactive/file actions are not journaled. Missing/linked/nonregular sources
+are not submitted. If an operation emits extra staged files, it fails rather
+than publishing an incomplete result. A durable queue doesn't claim to add
+unsupported codecs or Mac-only features.
+
+**Build/test:** the existing Windows/build.ps1 now also compiles the queue test
+harness and runs Windows/test-durable-queue.ps1 with fresh fixture directories,
+including actual process exits before/after publication, actual Blood
+conversions, malformed input failure, and watcher restart. Existing parity
+engine tools are unchanged; use -SkipBundle to reuse the previously verified
+portable tools directory. No live queue/watch settings are modified by tests.
+
+
 ## Implemented and exercised on Windows
-| Mac baseline/selection | Windows 0.1.3 | Notes |
+| Mac baseline/selection | Windows 0.1.4 | Notes |
 |---|---|---|
 | CSV/JSON/YAML and SRT/VTT | 8 Blood transformations | UTF-8/32 MB limit, data safety |
 | XLSX, CSV, JSON, YAML | Native first sheet conversion, JSON/YAML via Blood | No styles/formulas recalculation; XLSX values as strings, CSV formula-like text escaped |

@@ -87,9 +87,12 @@ namespace Rondo.Windows
         readonly Button add = new Button(), remove = new Button(), browse = new Button(), run = new Button();
         readonly Label status = new Label();
         bool busy;
+        readonly WinQueueManager durable;
+        readonly Action showQueue;
 
-        internal MainForm()
+        internal MainForm(WinQueueManager manager=null, Action openQueue=null)
         {
+            durable=manager;showQueue=openQueue;
             Text = "Rondo · Windows alpha";
             Width = 760; Height = 620; MinimumSize = new Size(600, 510);
             StartPosition = FormStartPosition.CenterScreen;
@@ -151,9 +154,19 @@ namespace Rondo.Windows
             var list=files.Items.Cast<string>().ToArray(); var format=(Conversion)formats.SelectedItem; string dir=output.Text;
             log.Clear(); int ok=0;
             try {
+                if(WinQueueManager.Eligible(format)){
+                    try{
+                        if(durable==null)throw new IOException("Очередь недоступна. Закройте другую копию Rondo.");
+                        var added=durable.Submit(list,format,dir);
+                        status.Text="Добавлено в очередь: "+added.Count+(added.Count<list.Length?" · Пропущено: "+(list.Length-added.Count):"");
+                        log.AppendText(status.Text+Environment.NewLine);
+                        if(showQueue!=null)showQueue();
+                    }catch(Exception ex){log.AppendText(ex.Message+Environment.NewLine);}
+                    return;
+                }
                 for(int i=0;i<list.Length;i++){
                     status.Text=String.Format("Обработка {0}/{1}",i+1,list.Length);
-                    try { string result=await Core.ConvertAsync(list[i],format,dir); log.AppendText("OK: "+result+Environment.NewLine); ok++; }
+                    try { string result=await Core.ConvertAsync(list[i],format,dir); log.AppendText("OK: "+result+Environment.NewLine); ok++; if(durable!=null)try{durable.NoteOutput(result);}catch{} }
                     catch(Exception ex){log.AppendText("Ошибка: "+Path.GetFileName(list[i])+" — "+ex.Message+Environment.NewLine);}
                 }
                 status.Text=String.Format("Завершено: {0}/{1}",ok,list.Length);
@@ -168,6 +181,32 @@ namespace Rondo.Windows
             Native.SetProcessDPIAware();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            if(args.Length>=4 && args[0]=="--queue-app-test"){
+                try{
+                    using(var q=new WinQueueManager(args[1])){
+                        var f=WinQueueManager.Find(args[2]);
+                        if(f==null)throw new IOException("Operation unavailable");
+                        var files=args.Skip(3).ToArray();
+                        q.Submit(files,f,null);
+                        var deadline=DateTime.UtcNow.AddSeconds(90);
+                        while(q.HasOutstanding&&DateTime.UtcNow<deadline){q.Step().GetAwaiter().GetResult();System.Threading.Thread.Sleep(60);}
+                        var jobs=q.Ledger.Snapshot().Jobs;
+                        using(var preview=new WinQueueForm(q)){if(preview.Handle==IntPtr.Zero)throw new IOException("Queue UI failed");}
+                        foreach(var j in jobs)Console.WriteLine(j.Phase+": "+j.Source+" => "+(j.Output??j.Note));
+                        Environment.ExitCode=jobs.Count==files.Length&&jobs.All(j=>j.Phase==WinJobPhase.Succeeded)?0:1;
+                    }
+                }catch(Exception e){Console.Error.WriteLine(e);Environment.ExitCode=1;}return;
+            }
+            if(args.Length==5&&args[0]=="--queue-watch-test"){
+                try{
+                    using(var q=new WinQueueManager(args[1])){
+                        if(q.Ledger.Snapshot().Rules.Count==0)q.AddRule(args[2],WinQueueManager.Find(args[3]));
+                        var until=DateTime.UtcNow.AddSeconds(Int32.Parse(args[4]));
+                        while(DateTime.UtcNow<until){q.Step().GetAwaiter().GetResult();System.Threading.Thread.Sleep(250);}
+                        Environment.ExitCode=0;
+                    }
+                }catch(Exception e){Console.Error.WriteLine(e);Environment.ExitCode=1;}return;
+            }
             if (args.Length == 1 && args[0] == "--smoke-test") {
                 using (var wheel = new RadialWheel((files,format)=>{}))
                 using (var main = new MainForm()) {
