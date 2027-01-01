@@ -22,6 +22,11 @@ SWIFT_FLAGS=(-Xswiftc -debug-prefix-map -Xswiftc "$ROOT=." -Xswiftc -file-prefix
 swift build -c release --arch arm64 "${SWIFT_FLAGS[@]}"
 BIN="$(swift build -c release --arch arm64 "${SWIFT_FLAGS[@]}" --show-bin-path)/Rondo"
 cp "$BIN" "$APP/Contents/MacOS/Rondo"
+if [ "${RONDO_PUBLIC_PREVIEW:-0}" = "1" ]; then
+  # The release linker's debug map can retain absolute source paths despite
+  # compiler prefix mapping. Strip debug/local symbols before signing.
+  /usr/bin/strip -S -x "$APP/Contents/MacOS/Rondo"
+fi
 sed "s/__VERSION__/$BASE/g" Resources/Info.plist > "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleName Rondo Blood Preview' "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName Rondo Blood Preview' "$APP/Contents/Info.plist"
@@ -88,6 +93,23 @@ def ver(s): return tuple(map(int, (s+'.0.0').split('.')[:3]))
 if ver(v) > ver(sys.argv[2]):
     raise SystemExit(f'Bundled engines require macOS {v}; target is {sys.argv[2]}. Rebuild compatible engines, do not edit Mach-O headers.')
 PYMIN
+fi
+# Fail closed on developer-private source paths in public release resources/binaries.
+if [ "${RONDO_PUBLIC_PREVIEW:-0}" = "1" ]; then
+  "$PYTHON" - "$APP" "$ROOT" "$HOME" <<'PYPRIV'
+from pathlib import Path
+import sys
+app=Path(sys.argv[1])
+root=sys.argv[2]
+paths={root,sys.argv[3],"/Users/"}
+if root.startswith("/private/tmp/"):
+    paths.add(root[len("/private"):])
+for f in app.rglob("*"):
+    if f.is_symlink() or not f.is_file(): continue
+    data=f.read_bytes()
+    if any(p.encode(enc) in data for p in paths for enc in ("utf-8","utf-16-le","utf-16-be")):
+        raise SystemExit(f"Private source path found in release file: {f.relative_to(app)}")
+PYPRIV
 fi
 # Audit every nested arm64 executable/library (including vendor apps), not just entry points.
 "$PYTHON" scripts/audit-macos-compat.py --app "$APP" --target "$TARGET_MACOS" --json "$OUT/compatibility.json"
