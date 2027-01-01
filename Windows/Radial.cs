@@ -100,7 +100,7 @@ namespace Rondo.Windows
         internal event Action<WheelMode,Point> Tapped;
         internal event Action Released;
         internal event Action Escaped;
-        internal event Action<Point> Pressed;
+        internal event Action<Point> Pressed; internal event Action<int> Scrolled;
         internal bool Running {get;private set;}
         internal GestureInput(Control target)
         {
@@ -150,6 +150,7 @@ namespace Rondo.Windows
                         case 0x201: left=true;dragging=false;pending=-1;anchor=cursor;goto case 0x204;
                         case 0x204: case 0x207: var p=cursor;Post(()=>{if(Pressed!=null)Pressed(p);});break;
                         case 0x200: if(left&&!dragging&&(Math.Abs(cursor.X-anchor.X)>thresholdX||Math.Abs(cursor.Y-anchor.Y)>thresholdY))dragging=true;break;
+                        case 0x20A: if(dragging){var delta=unchecked((short)(data.Data>>16));Post(()=>{if(Scrolled!=null)Scrolled(delta);});}break;
                         case 0x202:left=false;dragging=false;pending=-1;Post(()=>{if(Released!=null)Released();});break;
                     }
                 }
@@ -163,7 +164,7 @@ namespace Rondo.Windows
     {
         internal readonly Action<string[],WheelCommand> Chosen;
         string[] paths=new string[0];
-        WheelCommand[] operations=new WheelCommand[0];
+        WheelCommand[] operations=new WheelCommand[0], allOperations=new WheelCommand[0]; int page=0; readonly System.Windows.Forms.Timer pageTimer=new System.Windows.Forms.Timer{Interval=550}; bool pageLocked;
         int hovered=-1;
         bool dragging,finalizing,dark,repeat;
         internal WheelMode Mode {get;private set;}
@@ -190,7 +191,7 @@ namespace Rondo.Windows
             }
             animate=new System.Windows.Forms.Timer{Interval=16};
             animate.Tick+=(s,e)=>{Invalidate();if((DateTime.UtcNow-appear).TotalMilliseconds>220)animate.Stop();};
-            DragEnter+=OnDrag;DragOver+=OnDrag;
+            DragEnter+=OnDrag;DragOver+=OnDrag; MouseWheel+=(s,e)=>PageBy(e.Delta<0?1:-1); pageTimer.Tick+=(s,e)=>{pageTimer.Stop();if(IsMore(hovered)&&!pageLocked){pageLocked=true;PageBy(1);}};
             DragLeave+=(s,e)=>SetHover(-1);
             DragDrop+=OnDrop;
             MouseMove+=(s,e)=>{if(!dragging)SetHover(IndexAt(e.Location));};
@@ -215,30 +216,47 @@ namespace Rondo.Windows
         protected override void WndProc(ref Message m){if(dragging&&m.Msg==0x21){m.Result=(IntPtr)3;return;}base.WndProc(ref m);}
         internal static Conversion[] ForFiles(string[] files)
         {
-            if(files==null || files.Length==0)return Core.Formats.ToArray();
-            return Core.Formats.Where(f=>files.All(p=>Core.Matches(p,f))).ToArray();
+            if(files==null || files.Length==0)return Core.AllFormats.Where(f=>f.Mode==WheelMode.Convert).ToArray();
+            return Core.AllFormats.Where(f=>f.Mode==WheelMode.Convert&&files.All(p=>Core.Matches(p,f))).ToArray();
         }
         internal static WheelCommand[] CommandsFor(WheelMode mode,string[] files)
         {
             if(files==null||files.Length==0)return new WheelCommand[0];
-            if(mode==WheelMode.Convert)return ForFiles(files).Select(f=>new WheelCommand(f.Command,f.Target.ToUpperInvariant(),f.Source.ToUpperInvariant()+" → "+f.Target.ToUpperInvariant(),"\uE8A5",f)).ToArray();
+            if(mode==WheelMode.Convert)return BatchTools.Commands(mode,files).Concat(ForFiles(files).Select(f=>new WheelCommand(f.Command,f.Title,f.Detail,"\uE8A5",f))).ToArray();
             if(files.Any(p=>!File.Exists(p)))return new WheelCommand[0];
-            if(mode==WheelMode.Tools)return new[]{
+            var special=Core.AllFormats.Where(f=>f.Mode==mode&&files.All(p=>Core.Matches(p,f)))
+                .Select(f=>new WheelCommand(f.Command,f.Title,f.Detail,"\uE8A5",f));
+            if(mode==WheelMode.Tools)return BatchTools.Commands(mode,files).Concat(special).Concat(new[]{
                 new WheelCommand("sha256","SHA-256","Хеш файла","\uE8D7"),
                 new WheelCommand("utf8","UTF-8","Проверить текст","\uE8D2"),
                 new WheelCommand("details","Сведения","Размер и тип","\uE946")
-            };
-            return new[]{
+            }).ToArray();
+            return BatchTools.Commands(mode,files).Concat(special).Concat(new[]{
                 new WheelCommand("path","Копировать путь","В буфер обмена","\uE8C8"),
                 new WheelCommand("folder","Открыть папку","Проводник","\uE8B7")
-            };
+            }).ToArray();
         }
         void LoadOperations()
         {
-            operations=CommandsFor(Mode,paths);
-            if(repeat){var match=Last==null?null:operations.FirstOrDefault(o=>o.Id==Last.Id);operations=match==null?new WheelCommand[0]:new[]{match};}
+            allOperations=CommandsFor(Mode,paths);
+            if(repeat){var match=Last==null?null:allOperations.FirstOrDefault(o=>o.Id==Last.Id);allOperations=match==null?new WheelCommand[0]:new[]{match};}
+            page=0;pageLocked=false;ShowPage();
+        }
+        internal static WheelCommand[] PageOf(WheelCommand[] all,int page)
+        {
+            if(all.Length<=8)return all;
+            int pages=(all.Length+6)/7;
+            return all.Skip(page*7).Take(7).Concat(new[]{new WheelCommand("__more","Ещё",(page+1)+"/"+pages,"\uE76C")}).ToArray();
+        }
+        void ShowPage(){
+            pageTimer.Stop();operations=PageOf(allOperations,page);
             hovered=-1;appear=DateTime.UtcNow;animate.Start();Invalidate();
         }
+        internal void PageBy(int delta){
+            if(allOperations.Length<=8)return;int pages=(allOperations.Length+6)/7;
+            page=(page+delta+pages)%pages;ShowPage();
+        }
+        bool IsMore(int i){return i>=0&&i<operations.Length&&operations[i].Id=="__more";}
         void Theme()
         {
             dark=ThemeChoice==1;
@@ -256,7 +274,7 @@ namespace Rondo.Windows
         }
         internal void SwitchTo(WheelMode mode){Mode=mode;repeat=false;LoadOperations();}
         internal void ToggleRepeat(){repeat=!repeat;LoadOperations();}
-        internal void Dismiss(){if(Visible)Hide();animate.Stop();hovered=-1;paths=new string[0];operations=new WheelCommand[0];finalizing=false;}
+        internal void Dismiss(){if(Visible)Hide();animate.Stop();pageTimer.Stop();hovered=-1;paths=new string[0];operations=new WheelCommand[0];finalizing=false;}
                 void SetFiles(string[] files){
             paths=files;
             string ext=files.Length==0?null:Path.GetExtension(files[0]);
@@ -276,7 +294,7 @@ namespace Rondo.Windows
             if(y<Center+38||y>Center+60||x<Center-61||x>Center+61)return -1;
             return Math.Min(2,(int)((x-(Center-61))/41));
         }
-        void SetHover(int index){if(index==hovered)return;hovered=index;Invalidate();}
+        void SetHover(int index){if(index==hovered)return;hovered=index;pageTimer.Stop();if(!IsMore(index))pageLocked=false;else if(dragging&&!pageLocked)pageTimer.Start();Invalidate();}
         static string[] Payload(IDataObject data)
         {
             try{if(data!=null&&data.GetDataPresent(DataFormats.FileDrop,false))return ((string[])data.GetData(DataFormats.FileDrop,false)??new string[0]).Where(p=>!String.IsNullOrWhiteSpace(p)).ToArray();}catch{}
@@ -299,14 +317,14 @@ namespace Rondo.Windows
             if(actual.Length==0){Dismiss();return;}
             if(!actual.SequenceEqual(paths,StringComparer.OrdinalIgnoreCase))SetFiles(actual);
             int i=IndexAt(PointToClient(new Point(e.X,e.Y)));
-            if(i<0){Dismiss();return;}
+            if(i<0||IsMore(i)){Dismiss();return;}
             e.Effect=DragDropEffects.Copy;var op=operations[i];finalizing=true;
             BeginInvoke((Action)(()=>{Dismiss();Chosen(actual,op);}));
         }
         void Choose(int index,string[] files)
         {
             if(index<0||index>=operations.Length||files.Length==0){Dismiss();return;}
-            var op=operations[index];var copy=files.ToArray();Dismiss();Chosen(copy,op);
+            if(IsMore(index)){PageBy(1);return;}var op=operations[index];var copy=files.ToArray();Dismiss();Chosen(copy,op);
         }
         static GraphicsPath Rounded(RectangleF r,float radius)
         {
@@ -393,7 +411,7 @@ namespace Rondo.Windows
                     var c=Polar(labelR,mid);
                     float labelW=n<=2?120:Math.Max(48,Math.Min(110,(float)(2*labelR*Math.Sin(Rad(step/2))*.84)));
                     Color fg=on?Color.White:text,sub=on?Color.White:muted;
-                    if(op.Conversion!=null){
+                    if(op.Conversion!=null&&op.Conversion.Mode==WheelMode.Convert){
                         Label(g,op.Title,fBig,fg,new RectangleF(c.X-labelW/2,c.Y-18,labelW,24));
                         Label(g,op.Detail,fSmall,sub,new RectangleF(c.X-labelW/2,c.Y+7,labelW,15));
                     }else{
@@ -424,7 +442,7 @@ namespace Rondo.Windows
         }
         internal void RenderTest(string file,string[] sample,int hover){dragging=false;Theme();SetFiles(sample);hovered=hover;appear=DateTime.UtcNow.AddSeconds(-1);
             using(var bmp=new Bitmap(ClientSize.Width,ClientSize.Height))using(var g=Graphics.FromImage(bmp)){DrawWheel(g);bmp.Save(file,System.Drawing.Imaging.ImageFormat.Png);}}
-        protected override void Dispose(bool disposing){if(disposing&&animate!=null){animate.Stop();animate.Dispose();if(fileIcon!=null){fileIcon.Dispose();fileIcon=null;}}base.Dispose(disposing);}
+        protected override void Dispose(bool disposing){if(disposing&&animate!=null){animate.Stop();animate.Dispose();pageTimer.Dispose();if(fileIcon!=null){fileIcon.Dispose();fileIcon=null;}}base.Dispose(disposing);}
         internal bool ContainsPoint(Point p){float x=(p.X-Left)/scale-Center,y=(p.Y-Top)/scale-Center;return x*x+y*y<(Outer+Rim)*(Outer+Rim);}
     }
 
@@ -483,13 +501,14 @@ namespace Rondo.Windows
                 if(wheel.Visible&&wheel.Dragging){if(wheel.Mode==mode)wheel.ToggleRepeat();else wheel.SwitchTo(mode);}
                 else wheel.ShowAt(point,null,true,mode);
             };
+            input.Scrolled+=delta=>{if(wheel.Visible&&wheel.Dragging)wheel.PageBy(delta<0?1:-1);};
             input.Released+=()=>{if(wheel.Visible&&wheel.Dragging){closeTimer.Stop();closeTimer.Start();}cancelled=false;};
             input.Escaped+=()=>{if(wheel.Visible){wheel.Dismiss();cancelled=true;}};
             input.Pressed+=point=>{cancelled=false;if(wheel.Visible&&!wheel.Dragging&&!wheel.ContainsPoint(point))wheel.Dismiss();};
             if(args.Length>0){string[] files=args.Where(File.Exists).ToArray();if(files.Length>0)wheel.ShowAt(Cursor.Position,files,false);else if(args.Contains("--settings"))Settings();}
             else tray.ShowBalloonTip(3500,"Rondo",input.Running?"Перетащите файл и кратко нажмите Shift. Ctrl — инструменты, Alt — действия.":"Глобальные жесты недоступны; используйте горячую клавишу или меню в трее.",ToolTipIcon.Info);
         }
-        void Help(){MessageBox.Show("Начните перетаскивать файл, кратко нажмите и отпустите Shift — круг конвертаций появляется у курсора.\nCtrl — инструменты, Alt — действия. Повторный тап того же модификатора показывает последнее действие.\n\nОтпустите файл над сектором. "+(key.Registered?key.Shortcut:"Меню в трее")+" открывает меню выбранных файлов. Tab переключает кольца, стрелки и Enter выбирают сектор. Esc отменяет.\nИсходники не перезаписываются. Результаты рядом с ними.","Rondo",MessageBoxButtons.OK,MessageBoxIcon.Information);}
+        void Help(){MessageBox.Show("Начните перетаскивать файл, кратко нажмите и отпустите Shift — круг конвертаций появляется у курсора.\nCtrl — инструменты, Alt — действия. Повторный тап того же модификатора показывает последнее действие.\n\nОтпустите файл над сектором. "+(key.Registered?key.Shortcut:"Меню в трее")+" открывает меню выбранных файлов. Tab переключает кольца, стрелки и Enter выбирают сектор. Esc отменяет. Если секторов много, колесо мыши или сектор «Ещё» переключает страницу.\nИсходники не перезаписываются. Результаты рядом с ними.","Rondo",MessageBoxButtons.OK,MessageBoxIcon.Information);}
         void Selected()
         {
             if(paused)return;
@@ -506,7 +525,7 @@ namespace Rondo.Windows
         }
         void Pick()
         {
-            using(var dlg=new OpenFileDialog{Multiselect=true,Filter="Все файлы|*.*|Конвертация|*.srt;*.vtt;*.csv;*.json;*.yaml;*.yml"})
+            using(var dlg=new OpenFileDialog{Multiselect=true,Filter="Все файлы|*.*"})
                 if(dlg.ShowDialog()==DialogResult.OK)wheel.ShowAt(Cursor.Position,dlg.FileNames,false);
         }
         void Settings()
@@ -547,7 +566,7 @@ namespace Rondo.Windows
             if(op.Conversion!=null){await ConvertFiles(files,op);return;}
             running++;
             try{
-                if(op.Id=="path"){Clipboard.SetText(String.Join(Environment.NewLine,files));tray.ShowBalloonTip(3000,"Rondo","Путь скопирован.",ToolTipIcon.Info);}
+                if(BatchTools.IsBatch(op.Id)){var output=await BatchTools.Execute(files,op.Id);tray.ShowBalloonTip(4000,"Rondo",Path.GetFileName(output),ToolTipIcon.Info);} else if(op.Id=="path"){Clipboard.SetText(String.Join(Environment.NewLine,files));tray.ShowBalloonTip(3000,"Rondo","Путь скопирован.",ToolTipIcon.Info);}
                 else if(op.Id=="folder"){
                     foreach(var folder in files.Select(Path.GetDirectoryName).Distinct(StringComparer.OrdinalIgnoreCase)){
                         if(Directory.Exists(folder))System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe","\""+folder+"\""){UseShellExecute=false});

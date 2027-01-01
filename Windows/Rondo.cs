@@ -12,10 +12,12 @@ namespace Rondo.Windows
 {
     internal sealed class Conversion
     {
-        public readonly string Source, Target, Command;
+        public readonly string Source, Target, Command, Title, Group, Suffix, Detail; public readonly Func<string,string,Task> Handler; public readonly WheelMode Mode;
         public Conversion(string source, string target)
-        { Source = source; Target = target; Command = source + "-to-" + target; }
-        public override string ToString() { return Source.ToUpperInvariant() + "  →  " + Target.ToUpperInvariant(); }
+        { Source = source; Target = target; Command = source + "-to-" + target; Title=target.ToUpperInvariant();Group=source;Suffix="";Detail=source.ToUpperInvariant()+" → "+Title;Mode=WheelMode.Convert; }
+        public Conversion(string source,string target,string id,string title,string group,Func<string,string,Task> handler,WheelMode mode,string suffix,string detail)
+        {Source=source;Target=target;Command=id;Title=title;Group=group;Handler=handler;Mode=mode;Suffix=suffix;Detail=detail??(source=="VIDEO"?"Видео":source=="MEDIA"?"Медиа":source=="IMAGE"?"Изображение":source=="DOC"?"Документ":source=="PDF"?"Документ":source=="AUDIO"?"Аудио":source=="HDR"?"BT.709":source=="OFFICE"?"Документ":"Файл");}
+        public override string ToString() { return Handler==null?Source.ToUpperInvariant()+" → "+Title:Title+" · "+Detail; }
     }
 
     internal static class Core
@@ -26,13 +28,19 @@ namespace Rondo.Windows
             new Conversion("yaml","json"), new Conversion("json","yaml"),
             new Conversion("csv","yaml"), new Conversion("yaml","csv")
         };
+        internal static Conversion[] AllFormats { get {return Formats.Concat(Engines.Catalog.Value).ToArray();} }
         internal static bool Matches(string input, Conversion format)
         {
             string ext = Path.GetExtension(input).TrimStart('.').ToLowerInvariant();
+            if(format.Handler!=null){
+                if(format.Mode==WheelMode.Convert && ext==format.Target && !format.Command.StartsWith("ff-hap"))return false;
+                return format.Group=="*" || format.Group.Split(' ').Contains(ext);
+            }
             return ext == format.Source || (ext == "yml" && format.Source == "yaml");
         }
         internal static async Task<string> ConvertAsync(string input, Conversion format, string directory)
         {
+            if(format.Handler!=null)return await Engines.Execute(input,format,directory);
             var file = new FileInfo(input);
             if (!file.Exists || !Matches(input, format)) throw new IOException("Неподходящий или недоступный исходный файл.");
             if (file.Length > 32L * 1024 * 1024) throw new IOException("Ограничение альфа-версии: 32 МБ на файл.");
@@ -101,8 +109,8 @@ namespace Rondo.Windows
             var controls = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
             add.Text = "Добавить…"; add.AutoSize = true;
             remove.Text = "Убрать"; remove.AutoSize = true;
-            formats.DropDownStyle = ComboBoxStyle.DropDownList; formats.Width = 155;
-            formats.Items.AddRange(Core.Formats); formats.SelectedIndex = 0;
+            formats.DropDownStyle = ComboBoxStyle.DropDownList; formats.Width = 225;
+            formats.Items.AddRange(Core.AllFormats.Where(f=>f.Mode==WheelMode.Convert).ToArray()); if(formats.Items.Count>0)formats.SelectedIndex = 0;
             controls.Controls.AddRange(new Control[]{ add, remove, new Label{Text="Формат",AutoSize=true,Margin=new Padding(16,7,0,0)}, formats});
             layout.Controls.Add(controls,0,3);
             var dest = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3 };
@@ -118,8 +126,8 @@ namespace Rondo.Windows
             layout.Controls.Add(action,0,5);
             log.Multiline=true; log.ReadOnly=true; log.ScrollBars=ScrollBars.Vertical; log.Dock=DockStyle.Fill; log.WordWrap=true; layout.Controls.Add(log,0,6);
             status.Text="Готово · если папка не выбрана, результат рядом с исходником"; status.Dock=DockStyle.Fill; status.ForeColor=Color.DimGray; layout.Controls.Add(status,0,7);
-            add.Click += (s,e)=> { using(var dlg=new OpenFileDialog{Multiselect=true,Filter="Поддерживаемые файлы|*.srt;*.vtt;*.csv;*.json;*.yaml;*.yml|Все файлы|*.*"}) if(dlg.ShowDialog()==DialogResult.OK) AddPaths(dlg.FileNames); };
-            remove.Click += (s,e)=>{ foreach(var item in files.SelectedItems.Cast<object>().ToArray()) files.Items.Remove(item); };
+            add.Click += (s,e)=> { using(var dlg=new OpenFileDialog{Multiselect=true,Filter="Все файлы|*.*"}) if(dlg.ShowDialog()==DialogResult.OK) AddPaths(dlg.FileNames); };
+            remove.Click += (s,e)=>{ foreach(var item in files.SelectedItems.Cast<object>().ToArray()) files.Items.Remove(item); AddPaths(new string[0]); };
             browse.Click += (s,e)=>{using(var dlg=new FolderBrowserDialog{Description="Выберите папку для результатов",ShowNewFolderButton=true}) if(dlg.ShowDialog()==DialogResult.OK) output.Text=dlg.SelectedPath;};
             reset.Click += (s,e)=> { if (!busy) output.Clear(); };
             run.Click += async (s,e) => await Run();
@@ -129,16 +137,16 @@ namespace Rondo.Windows
         {
             if (busy) return;
             foreach(string path in paths)
-                if (File.Exists(path) && Core.Formats.Any(f => Core.Matches(path,f)) && !files.Items.Cast<string>().Any(x => String.Equals(x,path,StringComparison.OrdinalIgnoreCase))) files.Items.Add(path);
+                if (File.Exists(path) && Core.AllFormats.Any(f => f.Mode==WheelMode.Convert && Core.Matches(path,f)) && !files.Items.Cast<string>().Any(x => String.Equals(x,path,StringComparison.OrdinalIgnoreCase))) files.Items.Add(path);
             if(files.Items.Count>0) {
                 var first = files.Items[0].ToString();
-                if (!Core.Matches(first,(Conversion)formats.SelectedItem)) formats.SelectedItem=Core.Formats.First(f=>Core.Matches(first,f));
+                var selected=(Conversion)formats.SelectedItem; formats.Items.Clear(); formats.Items.AddRange(Core.AllFormats.Where(f=>f.Mode==WheelMode.Convert && files.Items.Cast<string>().All(p=>Core.Matches(p,f))).ToArray()); if(formats.Items.Count>0){formats.SelectedIndex=0;if(selected!=null&&formats.Items.Contains(selected))formats.SelectedItem=selected;}
             }
             status.Text="Файлов: " + files.Items.Count;
         }
         async Task Run()
         {
-            if(busy || files.Items.Count==0) return;
+            if(busy || files.Items.Count==0 || formats.SelectedItem==null) return;
             busy=true; run.Enabled=add.Enabled=remove.Enabled=browse.Enabled=formats.Enabled=files.Enabled=false;
             var list=files.Items.Cast<string>().ToArray(); var format=(Conversion)formats.SelectedItem; string dir=output.Text;
             log.Clear(); int ok=0;
@@ -171,6 +179,11 @@ namespace Rondo.Windows
                 using(var wheel=new RadialWheel((files,format)=>{}))wheel.RenderTest(args[1],new[]{"Пример.csv"},0);
                 return;
             }
+            if(args.Length>=3&&args[0]=="--render-file-menu"){
+                using(var wheel=new RadialWheel((files,format)=>{}))wheel.RenderTest(args[1],new[]{args[2]},0);
+                return;
+            }
+            var warm=Core.AllFormats.Length;
             Application.Run(new RondoContext(args));
         }
     }

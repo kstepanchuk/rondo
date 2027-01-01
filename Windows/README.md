@@ -1,35 +1,32 @@
-# Rondo · Windows gesture preview (x64)
+# Rondo Blood Windows 0.1.3 parity preview
 
-Windows build of Rondo with the original circular menu and shared BloodCore. The workflow and rounded wheel geometry are informed by [Sweetch](https://github.com/krllmrzv/Sweetch); see LICENSE-Sweetch.txt and THIRD-PARTY-NOTICES-Rondo-Windows.md for attribution.
+Personal offline alpha for x64 Windows 10/11, .NET Framework 4.5+. Tested on real Windows 11 x64. No installer, administrative permissions or global PATH changes. Extract archive contents together, open Rondo.exe; close older Rondo versions from their tray first.
+- Drag a local file, tap Shift for conversions, Ctrl for tools, Alt for actions, release over operation.
+- If >8 operations, hover «Ещё» for 550 ms or scroll to the next page. In click mode, click «Ещё». Esc cancels; Ctrl+Alt+Space opens selected Explorer file (fallback Ctrl+Alt+R).
+- Main ZIP is independent. Add the separate LibreOffice engine pack by extracting into the **same root** with the application's tools directory, then restart Rondo. The fully expanded local Downloads folder already includes Office.
+- Files next to sources by default; originals never overwritten, collision names numbered. Incompatible, unsupported codecs/inputs give explicit error. Temporary outputs staged and published atomically.
+- All tool executables are app-local; no downloads on runtime. Existing installed LibreOffice is detected only from its standard location if local engine absent.
+- Private testing only: complete corresponding source, dependency licenses and distribution audit required before any public binary release. See THIRD-PARTY-NOTICES.md and bundle-tools.ps1.
 
-## Start
+## Implemented and exercised on Windows
+| Mac baseline/selection | Windows 0.1.3 | Notes |
+|---|---|---|
+| CSV/JSON/YAML and SRT/VTT | 8 Blood transformations | UTF-8/32 MB limit, data safety |
+| XLSX, CSV, JSON, YAML | Native first sheet conversion, JSON/YAML via Blood | No styles/formulas recalculation; XLSX values as strings, CSV formula-like text escaped |
+| Video | MP4/H264, MOV/H264, WebM/VP9, GIF; MP3/WAV/M4A/FLAC/OGG extraction | FFmpeg 9.1; stream-specific errors if input lacks stream |
+| New Filee video | HAP, HAP Alpha, HAP Q MOV, raw H264/HEVC import, HDR PQ/HLG→SDR, picture+audio→MP4 | HAP variants, raw streams and PQ synthetic fixture tested; no real Dahua DAV fixture. HLG not individually fixture-tested. |
+| Video tools | 720p, rotation, compression, 9:16, ×2 speed, frame, mute, rewrap MP4, subtitle extraction | Rewrap/mute limited to MP4 compatible codecs; subtitle extraction needs existing track |
+| Audio | MP3/WAV/M4A/FLAC/OGG, normalize, mono, ×2, 48 kHz WAV | No metadata/tag editor or transcription |
+| Images | JPG/PNG/TIFF/GIF/BMP/WebP/AVIF, classic image→PDF | Still images; GIF first frame only; RAW/HEIC not supported here |
+| Image tools | half size, rotate, flip, square, web-ready, strip EXIF, collage | No interactive crop/background removal/OCR/QR |
+| Docs | DOCX/ODT/RTF/TXT/HTML/Markdown/EPUB via sandboxed Pandoc | Text-based conversion; formatting not guaranteed; input format support is Pandoc-specific |
+| Office | DOC/DOCX/PPT/PPTX/XLS/XLSX/ODT/ODS/ODP/CSV→PDF, legacy DOC↔targets, XLS/ODS→CSV/XLSX, Markdown→PDF, slides→PNG | Requires optional bundled LibreOffice. Fresh isolated profile, macro security very high. Test only trusted documents. Legacy/slide fixtures not exhaustive. |
+| PDF | text, first/all pages PNG, rotation, lossless stream compression, split pages, merge PDF/images | Poppler/qpdf; no password UI, scan cleaning, page range editor, watermark, page numbering, PDF-to-editable Office |
+| Archive | ZIP & 7z create/extract; ZIP all | Conservative path/bomb limits, no automatic password entry; neither RAR/TAR nor symlink restore |
+| Batch | ZIP all, merge PDF, collage, picture + audio | No multi-media concat yet |
+| Other | SHA256, details, UTF8 validation, UTF8/UTF16 BOM→UTF8, copy file path, open parent | No native Mac folder workflows |
+| Not yet ported | persistent queue/watch folders, retry, history, presets, interactive editors, Resolve/Arena deck, clipboard/external file promises, phone share, OCR, full e-book formats, HEIC/RAW, advanced documents | Joint Mac/Windows development continues; **not full parity**. |
 
-Exit an older Rondo build via its tray menu (if running). Extract the entire archive and launch `Rondo.exe`. The app appears in the Windows notification area. Keep `rondo-blood-core.exe` and `vcruntime140.dll` next to it. Windows 10/11 x64 with .NET Framework 4.5+ (normally preinstalled), UCRT. This experimental build is unsigned.
-
-1. Start dragging a file. **Tap and release Shift while still dragging**. The round wheel appears at the pointer; no need to keep holding Shift.
-2. Tap Ctrl for tools or Alt for actions, or tap Shift for conversions. Tapping the same modifier again toggles repeat of a matching last operation. Drop on a sector. Esc cancels.
-3. For selected Explorer files use Ctrl+Alt+Space (if occupied, the app tries Ctrl+Alt+R; the actual shortcut appears in settings). Tab switches rings; arrows and Enter select. You can also use the ring tabs or click any sector.
-
-Double-click the Rondo tray icon for settings: dark/light/system appearance, pause gestures, choose files, or open the ordinary fallback window. The tray also offers a wheel for explicitly selected clipboard files. The gesture handler reads drag position and modifier taps; it does not record ordinary keystrokes or transmit file data.
-
-The conversion wheel supports SRT ↔ VTT; CSV ↔ JSON; YAML ↔ JSON; CSV ↔ YAML. YAML supports the subset implemented in BloodCore; unsupported input fails instead of producing invented data. Input limit 32 MB. Original files are preserved, and results use unique names in their folders. Mixed types without common conversion are not offered incompatible formats.
-
-Tools: SHA-256, strict UTF-8 check (32 MB maximum), file size/details. Actions: copy local path, open containing folder. Only these implemented operations are shown. Media, images, Office/PDF engines, virtual files, web links, raw clipboard images and advanced Sweetch tools are not included. Other file-source apps, elevated drag and mixed DPI are unverified.
-
-## Build from source
-
-Use the official Blood 0.0.30 Windows x64 release, Clang/LLD 16+ and MSVC C++/Windows SDK. See https://github.com/anomalyco/blood/blob/v0.0.30/docs/windows-bootstrap.md.
-
-```powershell
-.\Windows\build.ps1
-```
-
-This runs existing Blood unit tests, compiles the core, builds the WinForms front end with the Windows .NET Framework compiler, verifies all eight conversions through the GUI conversion routine with Cyrillic paths and UTF-8, tests error handling, output collisions, wheel geometry, compatible rings and tool algorithms, then performs a WinForms handle startup test. Bundle only Rondo.exe, rondo-blood-core.exe, official MSVC app-local x64 vcruntime140.dll, this README and applicable license notices.
-
-Live QA on a Windows 11 desktop: actual Explorer CSV drag + Shift tap (released before the wheel appears) produced JSON; Ctrl and Alt taps in the same drag switched both rings; Escape cancelled. Captured the actual interactive window and inspected its three layouts. The final shortcut fallback was added when an earlier Rondo version held the default shortcut; further physical GUI tests were stopped when foreground changed. Unit, integration and startup tests cover the final package. The earlier preview's Explorer selection hotkey was tested, but the new fallback shortcut has not been reverified. Windows 10 and other environments are not verified.
-
-CLI:
-```powershell
-.\rondo-blood-core.exe --version
-.\rondo-blood-core.exe csv-to-json 'C:\path\data.csv'
-```
+## Building
+Run build.ps1 with Blood 0.0.30; default builds five pinned core tools (7-Zip required on build machine only). Optional -WithOffice downloads signed official MSI and extracts an administrative image (not an install). -SkipBundle reuses already prepared app-private tools. -RuntimeDll accepts Microsoft-signed redistributable DLL if desired.
+Rondo.Tests.exe, Rondo.ParityTests.exe, Rondo.exe --smoke-test test entrypoints. Tests synthesize test patterns, not user media. --render-file-menu <PNG> <path> renders menu offscreen for visual inspection.
