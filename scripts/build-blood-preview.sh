@@ -7,7 +7,9 @@ VERSION="${1:-0.3.0-alpha.1}"
 if [ "$#" -gt 0 ]; then shift; fi
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]] || { echo 'Expected X.Y.Z-alpha.N' >&2; exit 2; }
 BASE="${VERSION%-alpha.*}"
-OUT="$ROOT/dist-blood"
+OUT="$ROOT/dist-blood/$VERSION"
+TARGET_MACOS="${RONDO_TARGET_MACOS:-15.0}"
+[[ "$TARGET_MACOS" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "Invalid target macOS" >&2; exit 2; }
 APP="$OUT/Rondo Blood Preview.app"
 # Build a new staging folder only. Fail if a prior result exists instead of deleting it.
 if [ -e "$APP" ]; then echo "Move the previous preview out of $OUT before rebuilding" >&2; exit 2; fi
@@ -19,7 +21,7 @@ sed "s/__VERSION__/$BASE/g" Resources/Info.plist > "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleName Rondo Blood Preview' "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName Rondo Blood Preview' "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier io.github.kstepanchuk.rondo.bloodpreview' "$APP/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c 'Set :LSMinimumSystemVersion 15.0' "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion $TARGET_MACOS" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Add :RondoReleaseChannel string blood-preview' "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Add :RondoPreviewVersion string $VERSION" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Set :NSServices:0:NSMenuItem:default Rondo Blood Preview…' "$APP/Contents/Info.plist"
@@ -61,18 +63,20 @@ if [ "${RONDO_BUNDLE_ENGINES:-0}" = "1" ]; then
   else
     python3 scripts/bundle-engines.py --app "$APP" --local-only "$@"
   fi
-  # Reject an incomplete portable build and derive its minimum OS from the verified manifest.
-  MIN_MACOS=$(python3 - "$APP/Contents/Resources/RondoEngineProvenance/manifest.json" <<'PYMIN'
+  # Reject incomplete portable builds and refuse a higher minimum than requested.
+  python3 - "$APP/Contents/Resources/RondoEngineProvenance/manifest.json" "$TARGET_MACOS" <<'PYMIN'
 import json, sys, re
 m = json.load(open(sys.argv[1]))
 assert m['architecture'] == 'arm64' and not m['missing']
 v = m['minimum_macos']
 assert re.fullmatch(r'\d+\.\d+(?:\.\d+)?', v)
-print(max(v, '15.0', key=lambda x: tuple(map(int, x.split('.')))))
+def ver(s): return tuple(map(int, (s+'.0.0').split('.')[:3]))
+if ver(v) > ver(sys.argv[2]):
+    raise SystemExit(f'Bundled engines require macOS {v}; target is {sys.argv[2]}. Rebuild compatible engines, do not edit Mach-O headers.')
 PYMIN
-)
-  /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion $MIN_MACOS" "$APP/Contents/Info.plist"
 fi
+# Audit every nested arm64 executable/library (including vendor apps), not just entry points.
+python3 scripts/audit-macos-compat.py --app "$APP" --target "$TARGET_MACOS" --json "$OUT/compatibility.json"
 codesign --force --options runtime --entitlements Resources/Rondo.entitlements --sign - "$APP/Contents/MacOS/Rondo"
 codesign --force --options runtime --entitlements Resources/Rondo.entitlements --sign - "$APP"
 codesign --verify --deep --strict "$APP"

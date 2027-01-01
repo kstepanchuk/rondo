@@ -29,7 +29,7 @@ Run one instance at a time to avoid overlapping global drag monitors.
 
 ```bash
 ./scripts/build-blood-preview.sh 0.3.0-alpha.1
-./scripts/test-blood-preview.sh 'dist-blood/Rondo Blood Preview.app'
+./scripts/test-blood-preview.sh 'dist-blood/0.3.0-alpha.1/Rondo Blood Preview.app'
 ```
 
 Optional: build a private standalone preview including every supported
@@ -41,9 +41,11 @@ RONDO_BUNDLE_ENGINES=1 ./scripts/build-blood-preview.sh 0.3.0-alpha.1 \
   --libreoffice-dmg /path/to/LibreOffice.dmg --calibre-dmg /path/to/calibre.dmg
 ```
 
-The local Homebrew toolchain on macOS 27.2 produces a fully bundled ARM64
-preview requiring macOS 27.2. It is for local testing only. An older macOS
-build needs compatible engines and fresh verification. The local bundle is
+The default deployment target is macOS 15 Sequoia, Apple Silicon.
+The first local alpha used 27.2 Homebrew engines; those cannot be used for a
+15.0 build. The build checks every nested ARM64 runtime Mach-O load command
+and refuses a higher minimum instead of changing version metadata. Static
+verification does not substitute for testing on a real macOS 15 machine. The local bundle is
 ad-hoc signed, not notarized. Do not publish the private local build as a
 GitHub release. Public distribution requires the exact license/source audit
 listed in the bundling document. No stable release tag or workflow is changed.
