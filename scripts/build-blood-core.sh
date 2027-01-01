@@ -10,6 +10,9 @@ mkdir -p "$(dirname "$OUT")"
 cd "$ROOT/BloodCore"
 test -f package.lock
 LOCK_SHA="$(shasum -a 256 package.lock | awk '{print $1}')"
+# Fetch verified receipts for a clean workspace without resolving a new lock.
+blood --frozen pkg fetch
+[[ "$(shasum -a 256 package.lock | awk '{print $1}')" = "$LOCK_SHA" ]] || { echo "Blood frozen pkg fetch changed package.lock" >&2; exit 1; }
 for verb in check test lint; do
   blood --frozen "$verb"
   [[ "$(shasum -a 256 package.lock | awk '{print $1}')" = "$LOCK_SHA" ]] || { echo "Blood changed package.lock during $verb" >&2; exit 1; }

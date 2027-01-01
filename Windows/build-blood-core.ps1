@@ -17,6 +17,10 @@ $env:BLOOD_CPU='x86-64'
 New-Item -ItemType Directory -Force (Split-Path $Output -Parent)|Out-Null
 Push-Location (Join-Path $root 'BloodCore')
 try{
+    # A fresh workspace needs verified package receipts even with a committed lock.
+    & $BloodExe --frozen pkg fetch
+    if($LASTEXITCODE -ne 0){throw "Blood frozen pkg fetch failed"}
+    if((Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash -ne $hash){throw "Blood frozen pkg fetch changed package.lock"}
     # All operations use the existing committed lock, never an implicit dependency update.
     foreach($verb in @('check','test','lint')){
         & $BloodExe --frozen $verb

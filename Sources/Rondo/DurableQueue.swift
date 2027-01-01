@@ -592,45 +592,62 @@ final class DurableQueue: ObservableObject {
 struct QueueView: View {
     @ObservedObject var queue = DurableQueue.shared
     private var pending: Int { queue.jobs.filter { !$0.phase.terminal }.count }
+    private var hasStopped: Bool { queue.jobs.contains { $0.phase == .failed || $0.phase == .cancelled } }
     private var displayed: [QueueJob] {
         let newest = queue.jobs.reversed()
-        let important = newest.filter { !$0.phase.terminal || $0.phase == .failed || $0.phase == .cancelled }
-        let recent = newest.filter { $0.phase == .succeeded || $0.phase == .skipped }.prefix(500)
-        return (Array(important) + recent).sorted { $0.created > $1.created }
+        let important: [QueueJob] = newest.filter { !$0.phase.terminal || $0.phase == .failed || $0.phase == .cancelled }
+        let recent: [QueueJob] = Array(newest.filter { $0.phase == .succeeded || $0.phase == .skipped }.prefix(500))
+        let combined: [QueueJob] = important + recent
+        return combined.sorted { $0.created > $1.created }
     }
+    private var header: some View {
+        HStack {
+            VStack(alignment: .leading) {
+                Text(L("Очередь", "Queue")).font(.title2.bold())
+                Text(L("В работе и ожидании: \(pending)", "Running and waiting: \(pending)")).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button(L("Повторить ошибки", "Retry stopped")) { queue.retryStopped() }.disabled(!hasStopped)
+            Button(L("Отменить очередь", "Cancel queue")) { queue.cancel() }.disabled(pending == 0)
+        }
+    }
+
+    private func subtitle(_ job: QueueJob) -> String {
+        let prefix: String = job.watchKey == nil ? "" : L("Папка · ", "Watch · ")
+        let attempts: String = L("Попытки: ", "Attempts: ") + String(job.attempts)
+        return prefix + [job.title, job.phase.title, attempts].joined(separator: " · ")
+    }
+
+    @ViewBuilder private func actions(_ job: QueueJob) -> some View {
+        if job.phase == .failed || job.phase == .cancelled {
+            Button(L("Повторить", "Retry")) { queue.retry(job.id) }
+        } else if let output = job.outputPath, FileManager.default.fileExists(atPath: output) {
+            Button(L("Показать", "Reveal")) {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: output)])
+            }
+        }
+    }
+
+    private func row(_ job: QueueJob) -> some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(job.url.lastPathComponent).font(.headline).lineLimit(1)
+                Text(subtitle(job)).font(.caption).foregroundStyle(.secondary)
+                if let note = job.note { Text(note).font(.caption).lineLimit(3).textSelection(.enabled) }
+            }
+            Spacer()
+            actions(job)
+        }.padding(.vertical, 3)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading) {
-                    Text(L("Очередь", "Queue")).font(.title2.bold())
-                    Text(L("В работе и ожидании: \(pending)", "Running and waiting: \(pending)")).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button(L("Повторить ошибки", "Retry stopped")) { queue.retryStopped() }
-                    .disabled(!queue.jobs.contains { [.failed, .cancelled].contains($0.phase) })
-                Button(L("Отменить очередь", "Cancel queue")) { queue.cancel() }.disabled(pending == 0)
-            }
+            header
             if let error = queue.error { Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
-            List(displayed) { job in
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(job.url.lastPathComponent).font(.headline).lineLimit(1)
-                        Text((job.watchKey == nil ? "" : L("Папка · ", "Watch · ")) + job.title + " · " + job.phase.title + " · " + L("Попытки: ", "Attempts: ") + "\(job.attempts)")
-                            .font(.caption).foregroundStyle(.secondary)
-                        if let note = job.note { Text(note).font(.caption).lineLimit(3).textSelection(.enabled) }
-                    }
-                    Spacer()
-                    if [.failed, .cancelled].contains(job.phase) {
-                        Button(L("Повторить", "Retry")) { queue.retry(job.id) }
-                    } else if let output = job.outputPath, FileManager.default.fileExists(atPath: output) {
-                        Button(L("Показать", "Reveal")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: output)]) }
-                    }
-                }.padding(.vertical, 3)
-            }
+            List(displayed) { job in row(job) }
             Text(L("Задания сохраняются после перезапуска. Показаны активные, ошибки и последние 500 завершённых.",
                    "Jobs survive restart. Showing active jobs, errors and the latest 500 completed jobs."))
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(16).frame(minWidth: 550, minHeight: 350)
     }
 }
-
