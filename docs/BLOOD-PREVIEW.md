@@ -1,4 +1,4 @@
-# Rondo Blood Preview (0.3.0-alpha.1)
+# Rondo Blood Preview
 
 This is an experimental, separately installed Apple Silicon version of Rondo.
 It is **not** a full rewrite: the native menu, drag-and-drop, AppKit/SwiftUI,
@@ -50,11 +50,17 @@ ad-hoc signed, not notarized. Do not publish the private local build as a
 GitHub release. Public distribution requires the exact license/source audit
 listed in the bundling document. No stable release tag or workflow is changed.
 
-## Windows x64 alpha
+## Windows x64 preview
 
-The same `BloodCore` package is also built natively on Windows 10/11 x64.
-The first Windows alpha (0.1.0-alpha) has a separate WinForms drag-and-drop
-front end and uses the same eight data/subtitle conversions. See
-[Windows/README.md](../Windows/README.md) for running, compiling and tests.
-It does not yet include media, image, PDF or Office converters or the Mac
-radial menu. Both front ends are experimental; no stable release is replaced.
+The same `BloodCore` package builds natively on Windows 10/11 x64.
+The native WinForms interface now has the three radial modes with tap
+modifier gestures, media/image/PDF/document converters with optional
+engines, and durable queue/watch folders. Windows 11 was tested; the
+feature sets are not identical. See [Windows details](../Windows/README.md)
+and the [main experimental README](../README.md) for install, parity and
+test results. Both front ends are experimental; no stable release is replaced.
+
+The public app/Blood-only installers omit the complete third-party engine
+bundle; engines are obtained separately. Full portable packages built
+for local testing remain private until their redistribution obligations
+are addressed. See [release checklist](RELEASE-CHECKLIST.md).

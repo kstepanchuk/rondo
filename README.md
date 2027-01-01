@@ -2,186 +2,142 @@
   <img src="docs/icon.png" width="128" height="128" alt="Rondo icon">
 </p>
 
-<h1 align="center">Rondo</h1>
-
-> [!IMPORTANT]
-> **Experimental Blood preview (source-only).** This branch adds a shared Blood conversion core, a Windows x64 port, new video formats, and durable queues. The preview targets Apple Silicon macOS 15+ and Windows 10/11 x64; Windows 11 was tested, and the feature sets are not identical. The documentation below describes the stable Mac release; the stable download and Homebrew cask are unchanged. See [preview scope](docs/BLOOD-PREVIEW.md), [Windows instructions](Windows/README.md), [macOS QA](docs/MACOS-QA.md), and [how to build locally](docs/RELEASE-CHECKLIST.md). Bundled binary installers are not attached to this source prerelease.
-
+<h1 align="center">Rondo · Blood Preview</h1>
 
 <p align="center">
-  <b>A radial-menu file converter for macOS.</b><br>
-  Drag a file, hold <kbd>⇧</kbd> <kbd>⌃</kbd> or <kbd>⌥</kbd>, and drop it on a format.
+  <b>A radial-menu file converter for macOS and Windows.</b><br>
+  Drag a file, use a modifier key, then drop it on the operation you want.
 </p>
 
 <p align="center">
-  <a href="https://github.com/kstepanchuk/rondo/releases/latest"><img src="https://img.shields.io/github/v/release/kstepanchuk/rondo?color=E5292F&label=release" alt="Release"></a>
-  <a href="https://github.com/kstepanchuk/rondo/releases"><img src="https://img.shields.io/github/downloads/kstepanchuk/rondo/total?color=2178F2" alt="Downloads"></a>
-  <img src="https://img.shields.io/badge/macOS-13%2B-1f1f22?logo=apple" alt="macOS 13+">
-  <img src="https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-1f1f22" alt="Universal">
+  <a href="https://github.com/kstepanchuk/rondo/releases"><img src="https://img.shields.io/badge/channel-Blood%20preview-E5292F" alt="Blood preview releases"></a>
+  <img src="https://img.shields.io/badge/macOS-15%2B%20ARM64-1f1f22?logo=apple" alt="macOS 15+ Apple Silicon">
+  <img src="https://img.shields.io/badge/Windows-10%2F11%20x64-2178F2?logo=windows" alt="Windows 10/11 x64 target">
+  <img src="https://img.shields.io/badge/Blood-0.0.30-E5292F" alt="Blood 0.0.30">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-555" alt="MIT"></a>
-  <a href="https://github.com/kstepanchuk/rondo/actions/workflows/ci.yml"><img src="https://github.com/kstepanchuk/rondo/actions/workflows/ci.yml/badge.svg" alt="Tests"></a>
-</p>
-
-<h3 align="center"><a href="https://kstepanchuk.github.io/rondo/">▶ Try the wheel in your browser</a></h3>
-
-<p align="center">
-  <b>English</b> · <a href="README.ru.md">Русский</a>
 </p>
 
 <p align="center">
-  <a href="#install"><b>Install</b></a> ·
-  <a href="#how-it-works"><b>How it works</b></a> ·
-  <a href="#features"><b>Features</b></a> ·
-  <a href="#privacy--security"><b>Privacy</b></a>
+  <b>English</b> · <a href="README.ru.md">Русский</a><br>
+  <a href="#install"><b>Install</b></a> · <a href="#how-it-works"><b>Controls</b></a> · <a href="#features"><b>Features</b></a> · <a href="#build-from-source"><b>Build</b></a>
 </p>
 
 <p align="center">
-  <img src="docs/menu-dark-en.png" width="46%" alt="Dark theme: red and black">
+  <img src="docs/menu-dark-en.png" width="46%" alt="macOS wheel in dark red and black theme">
   &nbsp;
-  <img src="docs/menu-light-en.png" width="46%" alt="Light theme: white and blue">
+  <img src="docs/menu-light-en.png" width="46%" alt="macOS wheel in light white and blue theme">
 </p>
+<p align="center"><sub>macOS wheel. Windows uses the same three-ring interaction and its own native interface.</sub></p>
 
 <table>
   <tr>
-    <td width="33%" valign="top"><b>🎯 Right at your cursor</b><br>No windows, no dialogs. The wheel only shows what makes sense for the files you're dragging.</td>
-    <td width="33%" valign="top"><b>🔒 Stays on your Mac</b><br>Nothing is uploaded. Even OCR and speech-to-text run offline.</td>
-    <td width="33%" valign="top"><b>🆓 Free and open source</b><br>MIT license, no accounts, no limits, no telemetry.</td>
+    <td width="33%" valign="top"><b>🎯 At your cursor</b><br>Three wheels show the operations relevant to your selection.</td>
+    <td width="33%" valign="top"><b>🔒 Local conversion</b><br>Processing runs on your computer. New outputs preserve the originals.</td>
+    <td width="33%" valign="top"><b>🩸 Shared Blood core</b><br>Eight text/data conversions now use one native engine on both systems.</td>
   </tr>
 </table>
 
+> [!IMPORTANT]
+> This is the experimental branch, not the stable release. The macOS preview targets Apple Silicon with macOS 15 or later; the Windows preview targets Windows 10/11 x64 and was tested on Windows 11. The native front ends and some operations differ. Stable releases, the stable Homebrew cask and their updater are unchanged. Preview builds do not use the stable update channel.
+
 ## Install
 
-**Homebrew**
+Choose the **Blood preview** prerelease in [GitHub Releases](https://github.com/kstepanchuk/rondo/releases), not the latest stable Rondo. Look for the platform-specific installer among the prerelease assets:
 
-```bash
-brew install --cask kstepanchuk/rondo/rondo
-```
+| Platform | Installer | Requirements |
+|---|---|---|
+| macOS | `Rondo-Blood-*.dmg` | macOS 15+, Apple Silicon |
+| Windows | `Rondo-Blood-*-setup-x64.exe` | Windows 10/11 x64, .NET Framework 4.5+ and Microsoft [Visual C++ x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) if missing |
 
-**DMG**: download `Rondo-x.y.z.dmg` from [Releases](https://github.com/kstepanchuk/rondo/releases/latest) and drag Rondo to Applications.
+Use the installer when it is available in the prerelease's assets. If an asset is not published yet, [build locally from source](#build-from-source). Verify the accompanying SHA-256 checksum first. On macOS, mount the DMG and drag **Rondo Blood Preview** into Applications. On Windows, run the matching setup and follow its instructions. Preview binaries may be ad-hoc signed or unsigned; macOS notarization and Windows signing are not implied. Only proceed with the exact artifact from the project's release that you intended to install.
 
-> [!NOTE]
-> Rondo isn't notarized yet. If macOS won't open it after installing from the DMG, drag **Разрешить запуск** (“Allow launch”) from the DMG into a Terminal window and press Return: it removes the download quarantine from Rondo.app only and opens it. Or use *System Settings → Privacy & Security → Open Anyway*. Homebrew installs don't need this.
+Close the previous Rondo process before launching the preview. It lives in the menu bar or Windows notification area and has its own global modifier gesture. Keep only one running version at a time.
 
-**Optional engines:**
+### Built in vs. optional engines
 
-```bash
-brew install ffmpeg pandoc sevenzip
-```
+The public preview installer contains the Rondo application and the compiled Blood core. It does **not** redistribute the full third-party converter suite. Extra engines are optional and obtained separately from their upstream releases with verification. An operation is available only when its required engine and input format are supported.
 
-DOCX, XLSX and PPTX to PDF use Microsoft Office or Keynote when available. Otherwise, install the open-source LibreOffice command-line converter with `brew install --cask libreoffice`; Rondo runs it headlessly and keeps files on your Mac. If you have both, pick the engine in Settings → Tools → *Document engine*.
+| Engine | Adds |
+|---|---|
+| Blood 0.0.30 (included) | CSV/JSON/YAML and SRT/VTT conversions |
+| Native system facilities / built-in converters (included or OS-provided) | Basic images, data sheets, ZIP, metadata and local file operations; additional PDF and image features on macOS |
+| FFmpeg / FFprobe | Video and audio conversion, extraction, compression, HAP where supported, HDR → SDR where supported |
+| Pandoc | Additional document, Markdown and EPUB conversion |
+| LibreOffice | Word, spreadsheet and presentation conversion, including PDF |
+| 7-Zip | 7z archive operations |
+| WebP / calibre (macOS) | WebP encoding and additional e-book formats |
+| Poppler / qpdf (Windows) | PDF text, rendering, splitting, merging and page tools |
 
-**Updates.** Rondo checks GitHub Releases once a day, verifies the update's SHA-256 and code signature, and relaunches itself. You can also use *Check for Updates…* in the menu.
+On macOS, installed engines are discoverable by Rondo; for example, Homebrew can install `ffmpeg`, `pandoc`, `sevenzip` and `webp`, and LibreOffice/calibre have their own official installers. On Windows, use the application's engine setup when present or the verified app-local tool layout described in [Windows build instructions](Windows/README.md). Restart Rondo after changing engines. Full portable bundles built locally for development are not public release assets; see [the redistribution gate](docs/RELEASE-CHECKLIST.md).
 
 ## How it works
 
-| | Key | Wheel |
+| Wheel | macOS: hold during drag | Windows: tap during drag |
 |---|---|---|
-| 🔄 | <kbd>⇧ Shift</kbd> | Convert |
-| 🛠 | <kbd>⌃ Control</kbd> | Tools |
-| ⚡️ | <kbd>⌥ Option</kbd> | Actions |
+| 🔄 Convert | <kbd>⇧ Shift</kbd> | <kbd>Shift</kbd> |
+| 🛠 Tools | <kbd>⌃ Control</kbd> | <kbd>Ctrl</kbd> |
+| ⚡️ Actions | <kbd>⌥ Option</kbd> | <kbd>Alt</kbd> |
 
-1. Start dragging a file (or several) from Finder, a browser, Mail or Photos.
-2. Hold a modifier key and the wheel opens at your cursor. Switch keys mid-drag, or **scroll** over the wheel.
-3. Drop the file on a sector. The centre of the wheel cancels. Rest on **More ›** for the second ring.
+1. Start dragging a file or a selection. On **macOS**, hold the corresponding key; on **Windows**, briefly press and release it.
+2. The wheel appears near the pointer. Change rings with another modifier. When the current page is full, use the **More** sector or scroll.
+3. Drop the files onto a sector. The centre cancels; <kbd>Esc</kbd> closes the wheel. Windows also supports clicking a sector in the keyboard-invoked menu.
 
-**Keyboard**: select files in Finder and press <kbd>⌃⌥Space</kbd>. <kbd>Tab</kbd> switches wheels, arrows and <kbd>Enter</kbd> choose, <kbd>Esc</kbd> closes.
-**Context menu**: right-click → Services → **Rondo…**
-**Shortcuts & Spotlight**: *Convert Files with Rondo* (any format), *Convert to JPEG*, *Compress* and *Convert to PDF* work in the Shortcuts app, folder automations and Spotlight, no wheel needed.
-**Watch folders**: in Settings, pick a folder and an action; new files in it are converted automatically into its *Done* subfolder.
+**Keyboard:** macOS Finder <kbd>⌃⌥Space</kbd>; Windows Explorer <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd> (fallback <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>R</kbd> if occupied). The native settings show the available shortcut.
 
-**Command line**: the same engine in Terminal.
+**Queues and watch folders:** supported one-file operations are recorded before execution. Inspect progress, retry a failed job or cancel queued work from the queue interface. New/changed files in watched folders are queued after a settling period; the output subfolder is excluded from further processing. Restart recovery checks input and published-output identities. This is not a guarantee against storage failure or indefinitely resumed writes. Interactive, multi-output and some batch actions remain immediate; see [queue semantics](docs/durable-queue.md) and [Windows details](Windows/README.md).
 
-```bash
-rondo convert --to jpg *.heic        # results next to each original (or --out DIR)
-rondo list photo.CR3                 # what this file can become
-rondo run fit-8 video.mp4            # any operation by id, e.g. fit under 8 MB
-rondo info photo.CR3                 # camera, lens, exposure, codecs, pages…
-```
+Mac includes Finder Services, Shortcuts, Spotlight actions and a terminal CLI. Windows includes Explorer selection, the notification-area menu and an ordinary file selection window.
 
 ## Features
 
-<details open>
-<summary><b>🔄 Convert</b></summary>
+### Shared core and familiar workflows
 
-| From | To |
-|---|---|
-| Images | JPG, PNG, HEIC, AVIF, **WebP** ⁵, TIFF, GIF, PDF, app icons **ICNS + ICO** |
-| 📷 Camera RAW | JPG, HEIC, **16-bit TIFF**, PNG, AVIF, keeping EXIF. Canon CR2/CR3, Nikon NEF, Sony ARW, Fuji RAF, DNG, Olympus, Panasonic and more |
-| Video ¹ | MP4, MOV, WebM, GIF, MP3 · **rewrap without re-encoding** |
-| Audio ¹ | MP3, WAV, M4A, FLAC, OGG |
-| Documents | DOCX, RTF, TXT, HTML, ODT · PDF ³ · Markdown, EPUB ² |
-| Markdown ² | DOCX, HTML, EPUB, PDF ³ |
-| Spreadsheets ³ | PDF, CSV, XLSX · CSV → XLSX |
-| Presentations ³ | PDF |
-| PDF | TXT, PNG |
-| Subtitles | SRT ⇄ VTT |
-| Data | JSON ⇄ YAML ⇄ CSV ⇄ XLSX, no Office needed |
+- **Blood data and subtitle engine:** CSV ↔ JSON, CSV ↔ YAML, JSON ↔ YAML, SRT ↔ VTT; malformed inputs are rejected rather than leaving a partly written result. The initial core is deliberately limited to supported UTF-8 data (up to 32 MiB); native fallback/sheet support differs between platforms.
+- **Files:** uniquely named results, ZIP creation, SHA-256, file details, text encoding tools, PDF/image conversions as supported by each system.
+- **Queue:** durable jobs and direct watch folders, bounded retry for transient failures, safe restart recovery, no repeated publication of an already committed result.
+- **Themes:** dark red/black, light white/blue, or system appearance. Windows and macOS have independent native UI implementations.
 
-</details>
+### Formats and tools by platform
 
-<details open>
-<summary><b>🛠 Tools</b></summary>
+| Family | macOS | Windows |
+|---|---|---|
+| Images | JPG, PNG, HEIC, TIFF, GIF, PDF, RAW, and WebP/AVIF where supported; crop, resize, OCR, QR, background tools | JPG, PNG, TIFF, GIF, BMP, PDF, WebP/AVIF with FFmpeg; rotate, flip, resize, square, collage, metadata stripping |
+| Video/audio | MP4, MOV, WebM, GIF, audio formats; crop/trim, fit-to-size, tags, extraction and presets | MP4, MOV, WebM, GIF, MP3/WAV/M4A/FLAC/OGG; 720p, rotation, compression, 9:16, speed, mute, audio normalization |
+| New media tools | HAP, HAP Alpha, HAP Q MOV, raw H264/HEVC/DAV import, HDR → SDR and picture+audio → MP4, with required FFmpeg capabilities | HAP variants, raw H264/HEVC, DAV demux support, HDR → SDR and picture+audio → MP4 with appropriate FFmpeg build |
+| Documents and tables | Native data conversion, Office/LibreOffice, Pandoc, additional e-books via calibre | First-sheet XLSX/CSV/JSON/YAML, Pandoc and LibreOffice where available |
+| PDF | Text/OCR, PNG pages, split, merge, rotate, compression, page selection, watermark and numbering | With Poppler/qpdf: text, PNG pages, split, merge, rotation and stream compression |
+| Archive and actions | ZIP, archive tools, local sharing/AirDrop, Shelf, custom folder icons, Finder and Terminal integration | ZIP/7z with optional engine, batch ZIP, copy path, open parent folder and file metadata |
 
-- **Images**: **crop** (1:1, 4:5, 9:16, 16:9… in an editor) and square, remove background, **fit under 1 / 5 / 8 / 25 MB**, shrink, rotate, flip, strip EXIF and GPS, text recognition (OCR), read QR codes, web-ready, colour palette.
-- **RAW**: crop, fit under N MB, instant preview (the camera's embedded JPEG), shot info to the clipboard (camera, lens, shutter, aperture, ISO), web-ready, palette.
-- **PDF**: explode to PNG, OCR, QR, split into pages, compress, **rotate, page numbers, keep / delete pages, watermark**.
-- **Presentations** ³: explode to PNG. 16:9 slides come out at exactly **1920×1080**.
-- **Video** ¹: **fit under 8 / 25 MB** (Discord, mail), **trim and crop** (16:9, 9:16, 1:1, 4:5) in a QuickTime-style editor, compress, mute, first frame, extract subtitles, vertical **9:16** for Reels and Shorts, **720p, rotate, 2× speed**, transcribe speech.
-- **Audio** ¹: **tags and cover art**, **trim**, mono, normalize loudness, remove silence, transcribe speech.
-- **Text**: **to UTF-8** from Windows-1251, KOI8-R, DOS-866, UTF-16 (TXT, CSV, SRT, MD, JSON…).
-- **Pictures**: **edit window** (size, format, rotation), **pixelate / blur** with face detection, crop at your own ratio, **Live / Motion Photo → video**, video → Live Photo (experimental).
-- **Several files**: merge into one PDF, collage, **join videos or audio** into one file.
-- Compressing shows the savings: `1.2 MB → 340 KB (−72 %)`.
+The full Windows development configuration registered 80 per-file operations and four group operations at 0.1.4 before later installer work; 75 single-file operations were eligible for its durable queue. Available actions depend on installed engines and file type. Windows does not yet have every Mac-only feature, including RAW/HEIC, OCR/QR, interactive crop/trim, AirDrop, Shortcuts, macOS folder and Arena integration; see the [detailed parity matrix](Windows/README.md). No real Dahua recorder or Resolume interoperability is claimed from synthetic fixtures. HDR/HAP require appropriate FFmpeg filters/encoders; unsupported files produce a clear error.
 
-</details>
+## Privacy & safety
 
-<details open>
-<summary><b>⚡️ Actions</b></summary>
+- Conversion is local; Rondo does not send files to a cloud conversion service. External engine downloads and explicit sharing actions may use network connections. Mac's phone sharing is an explicitly selected local-network operation.
+- Originals are preserved by default. Existing names receive suffixes; durable operations use staged, no-overwrite publication. Some user-selected file actions (such as Move) intentionally change file locations.
+- FFmpeg and Pandoc use restricted processing options where applicable; archive extraction validates paths and rejects unsafe members. These measures are not a complete sandbox. Use trusted versions of external tools and trusted input, particularly Office documents.
+- Preview auto-updates are disabled on macOS. No stable cask upgrade is required. Windows global gesture handling watches modifier taps and drag state; it does not store ordinary keystrokes in its queue or settings.
 
-ZIP, AirDrop, **Send to phone** (QR code, local Wi-Fi, 5–30 min), **custom icon** for a folder or file, **Share** to any app, **Shelf** (a floating tray to drag files back out of), **Move to…**, copy path, reveal in Finder, **open in Terminal**, **metadata** (camera, GPS, codecs, PDF info), SHA-256, duplicate, 7Z ⁴, extract (ZIP, 7Z, RAR, TAR…), ZIP several files.
+## Build from source
 
-**🎛 Resolume Arena**: drop a folder of slides with ⌥ on *Arena deck*. Arena gets a new deck named after the folder, with the images and videos loaded into layer 1 in order (1, 2 … 10). Needs Arena's webserver on (Preferences → Webserver; the port is configurable in advanced settings).
+Clone/check out `experimental/blood-prerelease`, install the pinned [Blood 0.0.30 toolchain](https://github.com/anomalyco/blood/releases/tag/v0.0.30), and retain the committed Blood package lock. The preview does not require the compiler on a user machine once built.
 
-**Your own actions**: create a **Rondo** folder in the Shortcuts app and its shortcuts show up on this wheel.
-
-</details>
-
-Also: **your own presets** on the wheel, **cancel** long jobs from the notification or menu, an optional **tab on the screen edge**, `rondo doctor`, SVG input, MOBI / AZW3 / FB2 through calibre, **Undo** and drag-out right in the result notification, hints in the wheel's hub, a file card under the wheel, the wheel learns your most-used order, and a welcome tour.
-
-<sub>¹ ffmpeg · ² pandoc · ³ Microsoft Office or Keynote · ⁴ sevenzip · ⁵ webp (cwebp)</sub>
-
-## Settings
-
-- Theme: system, dark (red and black) or light (white and blue).
-- Language: system, English or Russian.
-- Where results go: **next to the original** (default) or `~/Downloads/Rondo`.
-- Open at login, reveal results in Finder, automatic updates.
-- **Advanced** (optional): JPG/HEIC and video quality, web-ready size, remap the wheel keys (⇧ ⌃ ⌥ ⌘), reorder and hide sectors per file type.
-- Engine status, with one-click install for anything missing.
-
-## Privacy & security
-
-- Files never leave your Mac and there's no telemetry. The only network call is the update check on GitHub.
-- Originals are never overwritten: name clashes get ` (2)`, ` (3)`…
-- ffmpeg is limited to the `file` protocol and pandoc runs with `--sandbox`. Archives can't extract outside their folder.
-- No Accessibility permission needed: modifier keys are read without a keyboard hook.
-- Hardened runtime. The only entitlement is automation of Finder and Office.
-
-## Build
+**macOS:** Xcode command line tools and Apple Silicon:
 
 ```bash
-./scripts/build.sh 0.2.0     # dist/Rondo.app, Rondo-0.2.0.dmg and .sha256
-./scripts/ci-test.sh         # end-to-end tests, the same ones CI runs
+./scripts/build-blood-preview.sh 0.3.0-alpha.5
+./scripts/test-blood-preview.sh 'dist-blood/0.3.0-alpha.5/Rondo Blood Preview.app'
 ```
 
-To release: `git tag vX.Y.Z && git push --tags`. GitHub Actions builds and publishes the DMG.
+Additional local engine/QA recipes are in [Bundled engines](docs/BUNDLED-ENGINES.md), [Media extras](docs/MEDIA-EXTRAS.md) and [macOS QA](docs/MACOS-QA.md). The Sequoia bottle recipe retains the genuine macOS deployment targets; no modification of binary headers is used to fake compatibility.
 
-Contributions are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
+**Windows:** use Blood 0.0.30, the matching Windows SDK/MSVC/LLVM tools, and PowerShell. For full **private local testing**, prepare verified engines with `Windows/bundle-tools.ps1`, or run `Windows/build.ps1 -BloodExe 'C:\path\to\blood.exe' -WithOffice` to download/build/test the local bundle. The external tools can be reused with `-SkipBundle`. See [Windows instructions](Windows/README.md) for engine options and test commands.
 
-## Credits
+The release process is documented in [Release checklist](docs/RELEASE-CHECKLIST.md). It distinguishes local complete bundles from the public app/core-only installer. Do not tag this experimental channel with `v*`: that triggers the existing stable Mac release workflow.
 
-Inspired by [Sweetch](https://github.com/krllmrzv/Sweetch) (@mmmorozov), [Filee](https://github.com/KnifeLemon/Filee) and [Tangerine](https://tangerineformac.com). The code is written from scratch.
+## Testing & reporting issues
 
-MIT License.
+Development QA for the full local alpha.4 configuration: macOS recorded 189 representative catalogue cases, 24 core checks and two loopback checks passing. Across the catalogue, 121 of 128 operation IDs had CLI/core/mock evidence; seven manual actions remain. The signed Mac test DMG had 621 runtime binaries pass static macOS 15 compatibility checks. Windows recorded 80/80 single-file and 4/4 group-operation fixture tests passing, plus queue and watch-folder regression tests (75 single-file operations eligible for the durable queue). These counts describe the full local test bundles, not the public app/core-only installer or all possible engine/input combinations. Windows 10 and actual macOS 15 runtime compatibility remain to be tested on those systems; Windows 11 was tested. Send a reproducible fixture or operation ID, OS version, preview version and error text to [GitHub Issues](https://github.com/kstepanchuk/rondo/issues). Avoid submitting private files or credentials.
 
-Experimental Blood preview: see [docs/BLOOD-PREVIEW.md](docs/BLOOD-PREVIEW.md).
+## Credits & license
+
+Inspired by [Sweetch](https://github.com/krllmrzv/Sweetch) (@mmmorozov), [Filee](https://github.com/KnifeLemon/Filee) and [Tangerine](https://tangerineformac.com). Windows radial geometry adapts the MIT-licensed Sweetch layout, with [attribution and license](Windows/THIRD-PARTY-NOTICES.md). Rondo is distributed under [MIT](LICENSE). The [Blood core](docs/BLOOD-PREVIEW.md) is pinned to 0.0.30; additional engine components retain their own licenses. Contributions are welcome: [CONTRIBUTING.md](CONTRIBUTING.md).
