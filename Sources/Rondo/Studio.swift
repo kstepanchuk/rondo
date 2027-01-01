@@ -27,7 +27,8 @@ enum Studio {
             ("Keynote", Tools.keynote, "optional"),
             ("AVIF", Images.canWriteAVIF, "needs a newer macOS"),
         ]
-        return rows.map { "\($0.1 ? "✓" : "✗") \($0.0)" + ($0.1 ? "" : "  → \($0.2)") }.joined(separator: "\n")
+        let core = BloodEngine.version.map { "✓ Blood core: " + $0 } ?? (BloodEngine.isPreview ? "✗ Blood core missing" : "Swift core (stable)")
+        return ([core] + rows.map { "\($0.1 ? "✓" : "✗") \($0.0)" + ($0.1 ? "" : "  → \($0.2)") }).joined(separator: "\n")
     }
 
     // MARK: E-books

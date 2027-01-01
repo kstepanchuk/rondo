@@ -1,0 +1,88 @@
+#!/bin/bash
+# Builds the isolated Apple Silicon Blood preview; does not touch stable dist/.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ROOT="$PWD"
+VERSION="${1:-0.3.0-alpha.1}"
+if [ "$#" -gt 0 ]; then shift; fi
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]] || { echo 'Expected X.Y.Z-alpha.N' >&2; exit 2; }
+BASE="${VERSION%-alpha.*}"
+OUT="$ROOT/dist-blood"
+APP="$OUT/Rondo Blood Preview.app"
+# Build a new staging folder only. Fail if a prior result exists instead of deleting it.
+if [ -e "$APP" ]; then echo "Move the previous preview out of $OUT before rebuilding" >&2; exit 2; fi
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+swift build -c release --arch arm64
+BIN="$(swift build -c release --arch arm64 --show-bin-path)/Rondo"
+cp "$BIN" "$APP/Contents/MacOS/Rondo"
+sed "s/__VERSION__/$BASE/g" Resources/Info.plist > "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Set :CFBundleName Rondo Blood Preview' "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName Rondo Blood Preview' "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier io.github.kstepanchuk.rondo.bloodpreview' "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Set :LSMinimumSystemVersion 15.0' "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Add :RondoReleaseChannel string blood-preview' "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :RondoPreviewVersion string $VERSION" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Set :NSServices:0:NSMenuItem:default Rondo Blood Preview…' "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Set :NSServices:0:NSPortName Rondo Blood Preview' "$APP/Contents/Info.plist"
+"$ROOT/scripts/build-blood-core.sh" "$APP/Contents/MacOS/rondo-blood-core"
+# Include the compiler/runtime license and package provenance, not the compiler itself.
+BLOOD_ROOT="$HOME/.blood/toolchains/v0.0.30"
+mkdir -p "$APP/Contents/Resources/BloodNotices"
+for f in LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt; do
+  cp "$BLOOD_ROOT/$f" "$APP/Contents/Resources/BloodNotices/$f"
+done
+cp BloodCore/package.lock "$APP/Contents/Resources/BloodNotices/package.lock"
+# App icon and App Intents metadata (same mechanism as stable).
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+ICONSET="$TMP/AppIcon.iconset"
+swift scripts/make-icon.swift "$ICONSET"
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+printf '%s' '["AppIntent","EntityQuery","AppEntity","TransientEntity","AppEnum","AppShortcutsProvider","AppShortcutProviding","AnyResolverProviding","DynamicOptionsProvider","_IntentValueRepresentable","AppIntentsPackage"]' > "$TMP/protocols.json"
+swiftc -sdk "$(xcrun --show-sdk-path)" -target arm64-apple-macos15.0 -swift-version 5 -parse-as-library \
+  -module-name Rondo -wmo -c Sources/Rondo/*.swift -o "$TMP/Rondo.o" \
+  -emit-const-values-path "$TMP/Rondo.swiftconstvalues" -Xfrontend -const-gather-protocols-file -Xfrontend "$TMP/protocols.json"
+ls "$PWD"/Sources/Rondo/*.swift > "$TMP/sources.txt"
+echo "$TMP/Rondo.swiftconstvalues" > "$TMP/constvals.txt"
+xcrun appintentsmetadataprocessor --output "$APP/Contents/Resources" \
+  --toolchain-dir "$(dirname "$(dirname "$(xcrun --find swiftc)")")" --module-name Rondo \
+  --sdk-root "$(xcrun --show-sdk-path)" --xcode-version "$(xcodebuild -version | awk '/Build version/{print $3}')" \
+  --platform-family macOS --deployment-target 15.0 --target-triple arm64-apple-macos15.0 \
+  --source-file-list "$TMP/sources.txt" --swift-const-vals-list "$TMP/constvals.txt" --binary-file "$TMP/Rondo.o"
+test -f "$APP/Contents/Resources/Metadata.appintents/extract.actionsdata"
+# Optional fully bundled local experimental build; the independent tool packager enforces its own provenance.
+if [ "${RONDO_BUNDLE_ENGINES:-0}" = "1" ]; then
+  if [ -n "${RONDO_PREBUILT_ENGINES_APP:-}" ]; then
+    # Reuse a locally verified, signed engine payload from the same packager.
+    codesign --verify --deep --strict "$RONDO_PREBUILT_ENGINES_APP"
+    mkdir -p "$APP/Contents/Helpers"
+    ditto "$RONDO_PREBUILT_ENGINES_APP/Contents/Helpers/RondoEngines" "$APP/Contents/Helpers/RondoEngines"
+    ditto "$RONDO_PREBUILT_ENGINES_APP/Contents/Resources/RondoEngineProvenance" "$APP/Contents/Resources/RondoEngineProvenance"
+  else
+    python3 scripts/bundle-engines.py --app "$APP" --local-only "$@"
+  fi
+  # Reject an incomplete portable build and derive its minimum OS from the verified manifest.
+  MIN_MACOS=$(python3 - "$APP/Contents/Resources/RondoEngineProvenance/manifest.json" <<'PYMIN'
+import json, sys, re
+m = json.load(open(sys.argv[1]))
+assert m['architecture'] == 'arm64' and not m['missing']
+v = m['minimum_macos']
+assert re.fullmatch(r'\d+\.\d+(?:\.\d+)?', v)
+print(max(v, '15.0', key=lambda x: tuple(map(int, x.split('.')))))
+PYMIN
+)
+  /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion $MIN_MACOS" "$APP/Contents/Info.plist"
+fi
+codesign --force --options runtime --entitlements Resources/Rondo.entitlements --sign - "$APP/Contents/MacOS/Rondo"
+codesign --force --options runtime --entitlements Resources/Rondo.entitlements --sign - "$APP"
+codesign --verify --deep --strict "$APP"
+"$APP/Contents/MacOS/Rondo" doctor
+scripts/test-blood-preview.sh "$APP"
+if [ "${RONDO_BUNDLE_ENGINES:-0}" = "1" ]; then scripts/test-bundled-engines.sh "$APP"; fi
+mkdir -p "$TMP/dmg"
+ditto "$APP" "$TMP/dmg/Rondo Blood Preview.app"
+ln -s /Applications "$TMP/dmg/Applications"
+DMG="$OUT/Rondo-Blood-$VERSION.dmg"
+hdiutil create -quiet -volname 'Rondo Blood Preview' -srcfolder "$TMP/dmg" -fs HFS+ -format UDZO "$DMG"
+(cd "$OUT" && shasum -a 256 "$(basename "$DMG")" > "$(basename "$DMG").sha256")
+printf 'Preview: %s\n' "$DMG"

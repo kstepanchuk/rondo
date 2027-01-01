@@ -104,7 +104,8 @@ enum CLI {
     static var version: String {
         let exe = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
         let app = exe.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        return (Bundle(url: app) ?? Bundle.main).object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        let bundle = Bundle(url: app) ?? Bundle.main
+        return bundle.object(forInfoDictionaryKey: "RondoPreviewVersion") as? String ?? bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
     }
 
     static let usage = """

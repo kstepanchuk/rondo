@@ -1,0 +1,6 @@
+Package {
+    name: "rondocore"
+    version: "0.1.0"
+    entry: "rondocore.main"
+    deps: [Dep { name: "yaml", source: .Blood }, Dep { name: "csv", source: .Blood }]
+}

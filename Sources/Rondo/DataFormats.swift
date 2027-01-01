@@ -470,6 +470,7 @@ enum DataConvert {
     }
 
     static func convert(_ src: URL, to dest: URL) throws {
+        if try BloodEngine.convertData(src, to: dest) { return }
         let v = try value(of: src)
         switch dest.pathExtension.lowercased() {
         case "json": try JSON.write(v, to: dest)

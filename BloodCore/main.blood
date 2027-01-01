@@ -1,0 +1,73 @@
+namespace rondocore
+
+priv fn timestamp(t: str, separator: str) -> str {
+    let normalized = t.replace(",", ".")
+    let full = if normalized.split(":").len() == 2 { "00:$normalized" } else { normalized }
+    full.replace(".", separator)
+}
+
+pub fn convert_subtitles(text: str, to_vtt: bool) -> str {
+    let normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    let out = if to_vtt { "WEBVTT\n\n" } else { "" }
+    let number: u64 = 0
+    for block in normalized.split("\n\n") {
+        let lines = block.split("\n")
+        let index = 0
+        while index < lines.len() && !lines[index].contains("-->") { index += 1 }
+        if index < lines.len() {
+            let parts = lines[index].split("-->")
+            if parts.len() != 2 { continue }
+            let start = parts[0].trim()
+            let end_tokens = parts[1].trim().split(" ")
+            let end = if end_tokens.len() == 0 { "" } else { end_tokens[0] }
+            number += 1
+            if !to_vtt { out.push("$number\n") }
+            let sep = if to_vtt { "." } else { "," }
+            out.push("${timestamp(start, sep)} --> ${timestamp(end, sep)}\n")
+            for i in index + 1..lines.len() {
+                if !lines[i].is_empty() { out.push("${lines[i]}\n") }
+            }
+            out.push("\n")
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, csv.Error, std.json.Bad, yaml.Error, UnsupportedYaml } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() == 1 && args[0] == "--version" {
+            std.sys.Stdio.write_out("rondo-blood-core 0.1.0 (Blood 0.0.30)\n")?
+            return 0
+        }
+        if args.len() != 2 {
+            std.sys.Stdio.eprintln("usage: rondo-blood-core srt-to-vtt|vtt-to-srt|csv-to-json|json-to-csv|yaml-to-json|json-to-yaml|csv-to-yaml|yaml-to-csv INPUT")
+            return 2
+        }
+        let text = std.sys.Fs.read_text(args[1])?
+        let output = match args[0] {
+            "srt-to-vtt" => convert_subtitles(text, true),
+            "vtt-to-srt" => convert_subtitles(text, false),
+            "csv-to-json" => csv_to_json(text)?,
+            "json-to-csv" => json_to_csv(text)?,
+            "yaml-to-json" => yaml_to_json(text)?,
+            "json-to-yaml" => json_to_yaml(text)?,
+            "csv-to-yaml" => json_to_yaml(csv_to_json(text)?)?,
+            "yaml-to-csv" => json_to_csv(yaml_to_json(text)?)?,
+            _ => { std.sys.Stdio.eprintln("unknown command"); return 2 }
+        }
+        std.sys.Stdio.write_out(output)?
+        0
+    }
+}
+
+test "subtitle conversion preserves multiline Cyrillic" {
+    let source = "1\r\n00:00:01,000 --> 00:00:02,500\r\nПривет\r\nМир\r\n"
+    let vtt = convert_subtitles(source, true)
+    assert vtt == "WEBVTT\n\n00:00:01.000 --> 00:00:02.500\nПривет\nМир\n\n"
+    assert convert_subtitles(vtt, false) == "1\n00:00:01,000 --> 00:00:02,500\nПривет\nМир\n\n"
+}
+
+test "vtt short times and cue settings" {
+    assert convert_subtitles("WEBVTT\n\n01:02.345 --> 01:04.500 position:10%\nText\n", false) == "1\n00:01:02,345 --> 00:01:04,500\nText\n\n"
+}

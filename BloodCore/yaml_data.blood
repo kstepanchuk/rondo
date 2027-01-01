@@ -1,0 +1,97 @@
+namespace rondocore
+
+@derive(Copy)
+pub struct UnsupportedYaml {}
+
+priv fn yaml_node_json(doc: yaml.Doc, id: yaml.NodeId, depth: u64) -> str fails { UnsupportedYaml, std.json.Bad } {
+    // Reject aliases and unusually deep documents. Do not silently flatten or expand them.
+    if depth > 64 { fail UnsupportedYaml {} }
+    match doc.kind(id) {
+        .Scalar => {
+            let text = doc.as_str(id) ?? ""
+            if doc.scalar_style(id) != .Plain { return std.json.encode(text) }
+            if doc.is_null(id) { return "null" }
+            if doc.as_bool(id) is .Some(b) { return std.json.encode(b) }
+            if doc.as_i64(id) is .Some(i) { return "$i" }
+            if doc.as_u64(id) is .Some(u) { return "$u" }
+            if doc.as_f64(id) is .Some(f) {
+                // JSON cannot represent nonfinite values. Return an explicit unsupported error.
+                if !std.f64.is_finite(f) { fail UnsupportedYaml {} }
+                let value = std.json.Value.from_f64(f)
+                if !value.is_number() { fail UnsupportedYaml {} }
+                return value.encode()
+            }
+            std.json.encode(text)
+        },
+        .Map => {
+            let out = "{"
+            let count = doc.child_count(id)
+            if count % 2 != 0 { fail UnsupportedYaml {} }
+            let pos: u64 = 0
+            while pos < count {
+                let .Some(k) = doc.at(id, pos) else { fail UnsupportedYaml {} }
+                let .Some(v) = doc.at(id, pos + 1) else { fail UnsupportedYaml {} }
+                let .Some(key) = doc.as_str(k) else { fail UnsupportedYaml {} }
+                if pos > 0 { out.push(",") }
+                out.push(std.json.encode(key))
+                out.push(":")
+                out.push(yaml_node_json(doc, v, depth + 1)?)
+                pos += 2
+            }
+            out.push("}")
+            out
+        },
+        .Seq => {
+            let out = "["
+            for i in 0..doc.child_count(id) {
+                let .Some(child) = doc.at(id, i) else { fail UnsupportedYaml {} }
+                if i > 0 { out.push(",") }
+                out.push(yaml_node_json(doc, child, depth + 1)?)
+            }
+            out.push("]")
+            out
+        },
+        .Doc => {
+            let .Some(child) = doc.at(id, 0) else { return "null" }
+            yaml_node_json(doc, child, depth + 1)?
+        },
+        .Alias => fail UnsupportedYaml {}
+    }
+}
+
+pub fn yaml_to_json(text: str) -> str fails { yaml.Error, UnsupportedYaml, std.json.Bad } {
+    let doc = yaml.Doc.parse(std.bytes.of_str(text), yaml.Options { allow_duplicate_keys: false, max_depth: 64, max_nodes: 100000 })?
+    let .Some(root) = doc.root_id() else { return "null" }
+    std.json.format_pretty(yaml_node_json(doc, root, 0)?)?
+}
+
+pub fn json_to_yaml(text: str) -> str fails { yaml.Error, std.json.Bad } {
+    // JSON is a strict YAML 1.2 subset. Validate JSON before parsing it into the YAML tree.
+    let _ = std.json.Value.parse(text)?
+    let doc = yaml.Doc.parse(std.bytes.of_str(text), yaml.Options { allow_duplicate_keys: false, max_depth: 64, max_nodes: 100000 })?
+    yaml.emit(doc)
+}
+
+test "yaml data types and quoted booleans" {
+    let out = std.json.Value.parse(yaml_to_json("name: Анна\nactive: true\ntext: \"true\"\nvalues:\n  - 1\n  - null\n")?)?
+    assert out.get("name")?.as_str() == .Some("Анна")
+    assert out.get("active")?.as_bool() == .Some(true)
+    assert out.get("text")?.as_str() == .Some("true")
+    assert out.get("values")?.at(1)?.is_null()
+}
+
+test "json yaml roundtrip preserves values" {
+    let src = "[{\"name\":\"Анна\",\"age\":31,\"tags\":[\"a\",\"b\"]},{\"name\":\"Bob\",\"age\":42,\"tags\":[]}]"
+    let json = std.json.Value.parse(yaml_to_json(json_to_yaml(src)?)?)?
+    assert json == std.json.Value.parse(src)?
+}
+
+test "aliases are not silently expanded" {
+    let result: Option<str> = try yaml_to_json("x: &anchor [1, 2]\ny: *anchor\n")
+    assert result.is_none()
+}
+
+test "nonfinite yaml numbers are rejected" {
+    let result: Option<str> = try yaml_to_json("x: .inf\n")
+    assert result.is_none()
+}

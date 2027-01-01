@@ -11,7 +11,7 @@ enum Updater {
     private static var running = false
 
     static var autoCheck: Bool {
-        get { UserDefaults.standard.object(forKey: "autoUpdate") as? Bool ?? true }
+        get { !BloodEngine.isPreview && (UserDefaults.standard.object(forKey: "autoUpdate") as? Bool ?? true) }
         set { UserDefaults.standard.set(newValue, forKey: "autoUpdate") }
     }
 
@@ -44,6 +44,10 @@ enum Updater {
     }
 
     static func check(interactive: Bool) {
+        if BloodEngine.isPreview {
+            if interactive { alert(L("Экспериментальная сборка", "Experimental build"), L("Автообновления отключены, чтобы не заменить Blood Preview стабильным Rondo.", "Automatic updates are disabled to keep Blood Preview separate from stable Rondo.")) }
+            return
+        }
         guard !running else { return }
         running = true
         var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(repo)/releases/latest")!)

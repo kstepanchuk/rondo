@@ -358,6 +358,7 @@ enum Subtitles {
     }
 
     static func srtToVtt(_ src: URL, to dest: URL) throws {
+        if try BloodEngine.convert(src, to: dest, command: "srt-to-vtt") { return }
         let cues = parse(try String(contentsOf: src, encoding: .utf8))
         var out = "WEBVTT\n\n"
         for c in cues {
@@ -367,6 +368,7 @@ enum Subtitles {
     }
 
     static func vttToSrt(_ src: URL, to dest: URL) throws {
+        if try BloodEngine.convert(src, to: dest, command: "vtt-to-srt") { return }
         let cues = parse(try String(contentsOf: src, encoding: .utf8))
         var out = ""
         for (n, c) in cues.enumerated() {

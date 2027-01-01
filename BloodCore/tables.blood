@@ -1,0 +1,140 @@
+namespace rondocore
+
+// Preserve the same comma/semicolon/tab detection used by Rondo's native backend.
+priv fn csv_delimiter(text: str) -> u8 {
+    let first = text.split("\n")
+    let line = if first.len() > 0 { first[0] } else { "" }
+    let choices: Vec<u8> = [',', ';', '\t']
+    let best: u8 = ','
+    let best_count: u64 = 0
+    for choice in choices {
+        let count: u64 = 0
+        for i in 0..line.len() {
+            if line.byte(i) == choice { count += 1 }
+        }
+        if count > best_count { best = choice; best_count = count }
+    }
+    best
+}
+
+priv fn scalar_json(value: str) -> str {
+    let lower = std.text.ascii_lower_str(value)
+    if lower == "true" { return "true" }
+    if lower == "false" { return "false" }
+    let integer: Option<i64> = try std.num.parse_i64(value)
+    if integer is .Some(n) {
+        if "$n" == value { return "$n" }
+    }
+    if value.contains(".") {
+        let parsed: Option<std.json.Value> = try std.json.Value.parse(value)
+        if parsed is .Some(v) {
+            if v.is_number() { return v.encode() }
+        }
+    }
+    std.json.encode(value)
+}
+
+pub fn csv_to_json(text: str) -> str fails { csv.Error, std.Malformed, std.json.Bad } {
+    let normalized = text.replace("\r\n", "\n")
+    let bytes = std.bytes.of_str(normalized)
+    let opts = csv.Options { delimiter: csv_delimiter(normalized) }
+    let cursor = csv.Cursor.new(csv.bom_len(bytes), 1)
+    let rec = csv.OwnedRecord.new()
+    let header: Vec<str> = []
+    if cursor.next_record(bytes, opts, mut rec)? is .Some(_) {
+        for i in 0..rec.len() { header.push(std.text.from_utf8_slice(rec.field(i))?) }
+    }
+    let result = "["
+    let first_row = true
+    while cursor.next_record(bytes, opts, mut rec)? is .Some(_) {
+        let blank = true
+        for i in 0..rec.len() {
+            if !rec.field(i).is_empty() { blank = false }
+        }
+        if blank { continue }
+        if !first_row { result.push(",") }
+        first_row = false
+        result.push("{")
+        let first = true
+        for i in 0..header.len() {
+            if header[i].is_empty() { continue }
+            // A repeated header has last-column-wins semantics in the Swift implementation.
+            let repeated = false
+            for j in i + 1..header.len() { if header[i] == header[j] { repeated = true } }
+            if repeated { continue }
+            if !first { result.push(",") }
+            first = false
+            result.push(std.json.encode(header[i]))
+            result.push(":")
+            let value = if i < rec.len() { std.text.from_utf8_slice(rec.field(i))? } else { "" }
+            result.push(scalar_json(value))
+        }
+        result.push("}")
+    }
+    result.push("]")
+    std.json.format_pretty(result)?
+}
+
+priv fn json_field(v: std.json.Value) -> str {
+    match v {
+        .Null => "",
+        .Str { value } => value.clone(),
+        _ => v.encode()
+    }
+}
+
+priv fn csv_line(mut out: std.bytes.Bytes, fields: Vec<str>) {
+    for i in 0..fields.len() {
+        if i > 0 { out.push_byte(',') }
+        let bytes = std.bytes.of_str(fields[i])
+        csv.write_field(mut out, bytes, csv.Options {})
+    }
+    out.push_byte('\n')
+}
+
+pub fn json_to_csv(text: str) -> str fails { std.json.Bad, std.Malformed } {
+    let root = std.json.Value.parse(text)?
+    let rows: Vec<std.json.Value> = []
+    match root {
+        .List { items } => { for i in 0..items.len() { rows.push(items[i].clone()) } },
+        _ => rows.push(root.clone())
+    }
+    let headers: Vec<str> = []
+    for row in rows {
+        if row is .Object { keys, values: _ } {
+            let sorted: Vec<str> = []
+            for i in 0..keys.len() { sorted.push(keys[i].clone()) }
+            sorted.sort()
+            for k in sorted { if !headers.contains(k) { headers.push(k.clone()) } }
+        }
+    }
+    let out = std.bytes.Bytes.new()
+    if headers.is_empty() {
+        csv_line(mut out, ["value"])
+        for row in rows { csv_line(mut out, [json_field(row)]) }
+    } else {
+        csv_line(mut out, headers)
+        for row in rows {
+            let fields: Vec<str> = []
+            for h in headers {
+                let field: Option<std.json.Value> = try row.get(h)
+                fields.push(if field is .Some(v) { json_field(v) } else { "" })
+            }
+            csv_line(mut out, fields)
+        }
+    }
+    out.to_str()?
+}
+
+test "csv types quoted rows and Cyrillic" {
+    let v = std.json.Value.parse(csv_to_json("name;age;id;active\n\"Анна; Иванова\";31;001;TRUE\n")?)?
+    assert v.at(0)?.get("name")?.as_str() == .Some("Анна; Иванова")
+    assert v.at(0)?.get("age")?.as_i64() == .Some(31)
+    assert v.at(0)?.get("id")?.as_str() == .Some("001")
+    assert v.at(0)?.get("active")?.as_bool() == .Some(true)
+}
+
+test "json csv quoting and headers" {
+    let csv_text = json_to_csv("[{\"b\":2,\"a\":\"a,b\"},{\"c\":true,\"a\":\"тест\"}]")?
+    assert csv_text == "a,b,c\n\"a,b\",2,\nтест,,true\n"
+}
