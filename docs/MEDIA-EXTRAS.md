@@ -22,11 +22,17 @@ Homebrew untouched. The local binary and adjacent .provenance directory are
 not a complete corresponding-source package and must not be publicly
 redistributed until the GPL source/patch/build/license audit is complete.
 
-For an explicitly authorized **local preview only**, put the signed helper at
-Contents/Helpers/RondoEngines/bin/ffmpeg-media and its provenance under
-Contents/Resources/RondoEngineProvenance/ before re-signing the outer app.
-Record the helper in the manifest and re-run the compatibility audit and the
-functional tests:
+For an explicitly authorized **local preview only**, set
+RONDO_BUNDLE_ENGINES=1 and RONDO_MEDIA_HELPER=/tmp/rondo-media-helper/ffmpeg-media
+when invoking scripts/build-blood-preview.sh. The packaging stage validates the
+signed helper, SHA256, macOS target and required codecs, copies it separately
+with provenance, and adds it to the manifest before the existing final audit
+and outer app signing. It runs the functional tests automatically. To register
+the helper in a complete staged app directly:
+
+    python3 scripts/register-media-helper.py --app /path/to/Rondo.app --helper /tmp/rondo-media-helper/ffmpeg-media --target 15.0
+
+After re-signing the outer app, run the functional tests:
 
     scripts/test-media-extras.sh /path/to/Rondo.app
 

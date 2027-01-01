@@ -54,6 +54,9 @@ xcrun appintentsmetadataprocessor --output "$APP/Contents/Resources" \
   --source-file-list "$TMP/sources.txt" --swift-const-vals-list "$TMP/constvals.txt" --binary-file "$TMP/Rondo.o"
 test -f "$APP/Contents/Resources/Metadata.appintents/extract.actionsdata"
 # Optional fully bundled local experimental build; the independent tool packager enforces its own provenance.
+if [ -n "${RONDO_MEDIA_HELPER:-}" ] && [ "${RONDO_BUNDLE_ENGINES:-0}" != "1" ]; then
+  echo "RONDO_MEDIA_HELPER requires RONDO_BUNDLE_ENGINES=1" >&2; exit 2
+fi
 if [ "${RONDO_BUNDLE_ENGINES:-0}" = "1" ]; then
   if [ -n "${RONDO_PREBUILT_ENGINES_APP:-}" ]; then
     # Reuse a locally verified, signed engine payload from the same packager.
@@ -63,6 +66,9 @@ if [ "${RONDO_BUNDLE_ENGINES:-0}" = "1" ]; then
     ditto "$RONDO_PREBUILT_ENGINES_APP/Contents/Resources/RondoEngineProvenance" "$APP/Contents/Resources/RondoEngineProvenance"
   else
     "$PYTHON" scripts/bundle-engines.py --app "$APP" --local-only "$@"
+  fi
+  if [ -n "${RONDO_MEDIA_HELPER:-}" ]; then
+    "$PYTHON" scripts/register-media-helper.py --app "$APP" --helper "$RONDO_MEDIA_HELPER" --target "$TARGET_MACOS"
   fi
   # Reject incomplete portable builds and refuse a higher minimum than requested.
   "$PYTHON" - "$APP/Contents/Resources/RondoEngineProvenance/manifest.json" "$TARGET_MACOS" <<'PYMIN'
@@ -84,6 +90,7 @@ codesign --verify --deep --strict "$APP"
 "$APP/Contents/MacOS/Rondo" doctor
 scripts/test-blood-preview.sh "$APP"
 if [ "${RONDO_BUNDLE_ENGINES:-0}" = "1" ]; then scripts/test-bundled-engines.sh "$APP"; fi
+if [ -n "${RONDO_MEDIA_HELPER:-}" ]; then scripts/test-media-extras.sh "$APP"; fi
 mkdir -p "$TMP/dmg"
 ditto "$APP" "$TMP/dmg/Rondo Blood Preview.app"
 ln -s /Applications "$TMP/dmg/Applications"
