@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rondo Blood Preview · Начало работы</title>
+<style>
+:root{color-scheme:dark;--bg:#141316;--card:#201f23;--ink:#f4f3f5;--muted:#b4b1b8;--accent:#e52931}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif}
+main{max-width:760px;margin:auto;padding:44px 26px 56px}header{border-top:5px solid var(--accent);padding:24px 0 18px}
+.eyebrow{letter-spacing:.11em;font-size:12px;font-weight:700;color:#ed777b}h1{font-size:38px;letter-spacing:-.04em;margin:4px 0 8px;line-height:1.15}h2{font-size:21px;margin:0 0 12px}
+p{margin:8px 0 14px}small,.muted{color:var(--muted)}section{background:var(--card);border:1px solid #343138;padding:22px;border-radius:12px;margin:16px 0}
+kbd,code,pre{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}kbd{background:#39373d;padding:2px 6px;border-radius:5px}pre{white-space:pre-wrap;overflow-wrap:anywhere;border-left:3px solid var(--accent);background:#151417;padding:15px;margin:8px 0 12px;color:#fff}
+a{color:#f18a8d}ol,ul{margin:10px 0;padding-left:23px}li{margin:6px 0}.note{border-left:3px solid var(--accent);padding-left:12px}
+hr{border:0;border-top:1px solid #45424a;margin:26px 0}footer{font-size:12px;color:var(--muted)}
+</style></head>
+<body><main>
+<header><div class="eyebrow">APPLE SILICON · macOS 15+ · __VERSION__</div><h1>Rondo Blood Preview</h1>
+<p>Привычное колесо Rondo с экспериментальным ядром Blood.</p></header>
+<section><h2>1. Установите и попробуйте</h2>
+<ol><li>Перетащите <b>Rondo Blood Preview.app</b> в папку Applications. Стабильный Rondo останется на месте.</li>
+<li>Закройте стабильную версию Rondo, если она сейчас запущена; два глобальных обработчика перетаскивания могут мешать друг другу.</li>
+<li>Откройте Blood Preview. В Finder начните перетаскивать файл и удерживайте <kbd>Shift</kbd> для конвертации, <kbd>Control</kbd> для инструментов, <kbd>Option</kbd> для действий.</li></ol>
+<p class="note"><b>Подпись локальная, нотариального заверения Apple пока нет.</b> Если macOS блокирует приложение, сначала проверьте контрольную сумму скачанного DMG и источник GitHub, затем используйте штатную кнопку «Всё равно открыть» в «Системные настройки → Конфиденциальность и безопасность», если она доступна. Не отключайте Gatekeeper глобально.</p>
+</section>
+<section><h2>2. Движки по необходимости</h2>
+<p>BloodCore встроен; его отдельно ставить не нужно. Нативные функции macOS, конвертация CSV/JSON/YAML/SRT/VTT и базовые операции над изображениями и PDF работают без дополнительных движков. Сторонние FFmpeg, Pandoc, 7-Zip, WebP, calibre, LibreOffice и специальный HAP/HDR-движок <b>не входят</b> в публичный DMG.</p>
+<p>Установите нужные программы сами через <a href="https://brew.sh/ru/">официальный Homebrew</a> либо используйте уже имеющиеся приложения. В настройках Rondo есть проверка движков и отдельные кнопки установки через видимый Terminal.</p>
+<pre>brew install ffmpeg pandoc sevenzip webp</pre>
+<pre>brew install --cask libreoffice calibre</pre>
+<p>Только если нужны HAP/HAP Alpha/HAP Q и HDR → SDR, можно установить расширенный FFmpeg (он заметно больше обычного):</p>
+<pre>brew install ffmpeg-full</pre>
+<p>Перезапустите Rondo после установки. Приложение обнаружит совместимые движки; операции с отсутствующими кодеками не будут показаны. Установленные Microsoft Office / Keynote также могут использоваться для документов.</p>
+<p>Проверка из Terminal:</p>
+<pre>"/Applications/Rondo Blood Preview.app/Contents/MacOS/Rondo" doctor</pre>
+<p class="muted">Установленные через Homebrew программы можно удалить соответствующей командой brew uninstall, но не удаляйте их, если они нужны другим вашим приложениям. Rondo не удаляет их автоматически.</p></section>
+<section><h2>English · Quick start</h2>
+<ol><li>Drag <b>Rondo Blood Preview.app</b> into Applications. Your stable Rondo is left intact.</li><li>Quit any running stable Rondo to avoid competing drag monitors.</li><li>Drag a file and hold Shift (Convert), Control (Tools) or Option (Actions).</li></ol>
+<p>This is an Apple Silicon preview for macOS 15 or later. It is ad-hoc signed, not notarized. Verify the GitHub download and SHA-256, then use macOS Privacy &amp; Security → Open Anyway if the verified app is blocked. Never disable Gatekeeper globally.</p>
+<p>The Blood runtime is built in. Optional media, office, ebook and archive engines are intentionally not bundled. Install the programs you need using the official Homebrew commands above; existing compatible installations are recognized. Restart Rondo after installation. No engine is downloaded or installed automatically.</p>
+</section>
+<footer>Experimental release · <a href="https://github.com/kstepanchuk/rondo/tree/experimental/blood-prerelease">Source and documentation</a> · MIT license. Optional engines retain their own licenses.</footer>
+</main></body></html>

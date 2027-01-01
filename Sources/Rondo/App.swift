@@ -377,6 +377,8 @@ struct SettingsView: View {
             Section {
                 let _ = toolsRefresh  // re-evaluate tool status when the window comes back
                 tool("ffmpeg", Tools.ffmpeg != nil, L("аудио и видео", "audio & video"), "ffmpeg")
+                tool("HAP / HDR", MediaExtras.hapAvailable && MediaExtras.hdrAvailable, L("расширенные видеокодеки", "extra video codecs"), "ffmpeg-full")
+                tool("calibre", Tools.calibre != nil, L("электронные книги", "e-books"), "--cask calibre")
                 tool("pandoc", Tools.pandoc != nil, "Markdown, EPUB", "pandoc")
                 tool("7-Zip", Tools.sevenZip != nil, L("архивы 7z", "7z archives"), "sevenzip")
                 tool("WebP", Tools.cwebp != nil, L("запись в WebP", "writing WebP"), "webp")

@@ -51,6 +51,15 @@ enum Tools {
                 if FileManager.default.isExecutableFile(atPath: p) { return p }
             }
         }
+        // ffmpeg-full is keg-only in Homebrew. Detect its explicitly installed
+        // executable without changing global symlinks or downloading anything.
+        for name in names where ["ffmpeg", "ffmpeg-media", "ffprobe"].contains(name) {
+            let bin = name == "ffmpeg-media" ? "ffmpeg" : name
+            for prefix in ["/opt/homebrew", "/usr/local"] {
+                let p = "\(prefix)/opt/ffmpeg-full/bin/\(bin)"
+                if FileManager.default.isExecutableFile(atPath: p) { return p }
+            }
+        }
         return nil
     }
 
@@ -61,8 +70,9 @@ enum Tools {
     static var cwebp: String? { find("cwebp") }
     static var calibre: String? {
         if bundledEngines != nil { return find("ebook-convert") }
-        let app = "/Applications/calibre.app/Contents/MacOS/ebook-convert"
-        return FileManager.default.isExecutableFile(atPath: app) ? app : find("ebook-convert")
+        let candidates = ["/Applications/calibre.app/Contents/MacOS/ebook-convert",
+            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/calibre.app/Contents/MacOS/ebook-convert").path]
+        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) } ?? find("ebook-convert")
     }
     /// LibreOffice's open-source headless converter (Homebrew cask: libreoffice).
     static var libreOffice: String? {

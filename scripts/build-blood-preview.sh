@@ -3,20 +3,24 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
-VERSION="${1:-0.3.0-alpha.1}"
+VERSION="${1:-0.3.0-alpha.5}"
 if [ "$#" -gt 0 ]; then shift; fi
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]] || { echo 'Expected X.Y.Z-alpha.N' >&2; exit 2; }
 BASE="${VERSION%-alpha.*}"
 OUT="$ROOT/dist-blood/$VERSION"
 TARGET_MACOS="${RONDO_TARGET_MACOS:-15.0}"
+if [ "${RONDO_PUBLIC_PREVIEW:-0}" = "1" ] && { [ "${RONDO_BUNDLE_ENGINES:-0}" = "1" ] || [ -n "${RONDO_MEDIA_HELPER:-}" ] || [ -n "${RONDO_PREBUILT_ENGINES_APP:-}" ]; }; then
+  echo "Public preview must not contain uncleared vendor engines" >&2; exit 2
+fi
 PYTHON="${RONDO_PYTHON:-python3}"
 [[ "$TARGET_MACOS" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "Invalid target macOS" >&2; exit 2; }
 APP="$OUT/Rondo Blood Preview.app"
 # Build a new staging folder only. Fail if a prior result exists instead of deleting it.
 if [ -e "$APP" ]; then echo "Move the previous preview out of $OUT before rebuilding" >&2; exit 2; fi
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swift build -c release --arch arm64
-BIN="$(swift build -c release --arch arm64 --show-bin-path)/Rondo"
+SWIFT_FLAGS=(-Xswiftc -debug-prefix-map -Xswiftc "$ROOT=." -Xswiftc -file-prefix-map -Xswiftc "$ROOT=.")
+swift build -c release --arch arm64 "${SWIFT_FLAGS[@]}"
+BIN="$(swift build -c release --arch arm64 "${SWIFT_FLAGS[@]}" --show-bin-path)/Rondo"
 cp "$BIN" "$APP/Contents/MacOS/Rondo"
 sed "s/__VERSION__/$BASE/g" Resources/Info.plist > "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleName Rondo Blood Preview' "$APP/Contents/Info.plist"
@@ -35,6 +39,9 @@ for f in LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt; do
   cp "$BLOOD_ROOT/$f" "$APP/Contents/Resources/BloodNotices/$f"
 done
 cp BloodCore/package.lock "$APP/Contents/Resources/BloodNotices/package.lock"
+cp LICENSE "$APP/Contents/Resources/Rondo-LICENSE.txt"
+# Short factual notice travels inside the signed app rather than a detached file.
+sed "s/__VERSION__/$VERSION/g" Resources/dmg/blood-start.html > "$APP/Contents/Resources/Getting-Started.html"
 # App icon and App Intents metadata (same mechanism as stable).
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -91,10 +98,15 @@ codesign --verify --deep --strict "$APP"
 scripts/test-blood-preview.sh "$APP"
 if [ "${RONDO_BUNDLE_ENGINES:-0}" = "1" ]; then scripts/test-bundled-engines.sh "$APP"; fi
 if [ -n "${RONDO_MEDIA_HELPER:-}" ]; then scripts/test-media-extras.sh "$APP"; fi
-mkdir -p "$TMP/dmg"
-ditto "$APP" "$TMP/dmg/Rondo Blood Preview.app"
-ln -s /Applications "$TMP/dmg/Applications"
 DMG="$OUT/Rondo-Blood-$VERSION.dmg"
-hdiutil create -quiet -volname 'Rondo Blood Preview' -srcfolder "$TMP/dmg" -fs HFS+ -format UDZO "$DMG"
+if [ "${RONDO_PUBLIC_PREVIEW:-0}" = "1" ]; then
+  [ ! -e "$APP/Contents/Helpers/RondoEngines" ] && [ ! -e "$APP/Contents/Resources/RondoEngineProvenance" ] || { echo "Vendor engines in public preview" >&2; exit 1; }
+  "$ROOT/scripts/make-blood-dmg.sh" "$APP" "$VERSION" "$DMG"
+else
+  mkdir -p "$TMP/dmg"
+  ditto "$APP" "$TMP/dmg/Rondo Blood Preview.app"
+  ln -s /Applications "$TMP/dmg/Applications"
+  hdiutil create -quiet -volname 'Rondo Blood Preview' -srcfolder "$TMP/dmg" -fs HFS+ -format UDZO "$DMG"
+fi
 (cd "$OUT" && shasum -a 256 "$(basename "$DMG")" > "$(basename "$DMG").sha256")
 printf 'Preview: %s\n' "$DMG"

@@ -64,3 +64,23 @@ The public app/Blood-only installers omit the complete third-party engine
 bundle; engines are obtained separately. Full portable packages built
 for local testing remain private until their redistribution obligations
 are addressed. See [release checklist](RELEASE-CHECKLIST.md).
+
+## Public thin macOS DMG
+
+Public distribution intentionally excludes the optional vendor engines whose
+corresponding-source redistribution obligations are not yet cleared. This
+styled DMG includes the Rondo/Blood MIT notices, exact package lock, native
+app icon, a separate app name and a bilingual local Getting Started guide.
+macOS 15+ Apple Silicon only. Use existing compatible engines or install
+the optional engines through their official Homebrew formulas/casks as needed.
+
+    RONDO_PUBLIC_PREVIEW=1 RONDO_DMG_LAYOUT_PYTHON=python3.13 \
+      ./scripts/build-blood-preview.sh 0.3.0-alpha.5
+
+The DMG layout uses hash-pinned ds-store/mac-alias as build-only Python
+dependencies (not embedded). Optionally set RONDO_DMG_LAYOUT_DEPS to an
+isolated directory installed from scripts/dmg-layout-requirements.txt.
+The public-preview flag rejects every request to bundle local vendor engines.
+The ordinary experimental build and private portable build retain their
+existing workflows. Public DMGs are not notarized; use macOS's normal verified
+app-opening flow, never a global Gatekeeper bypass.
