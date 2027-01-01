@@ -66,3 +66,30 @@ Check every license and applicable restriction (including 7-Zip unRAR code)
 and host the required source with the binaries under the chosen compliant
 release process. Keep upstream apps' original notices/signatures intact.
 No external/public release workflow is modified by this implementation.
+
+### macOS 15 (Sequoia) ARM64 local build
+
+The private compatible build uses historical official Homebrew Sequoia bottles,
+not the developer machine's current Homebrew. Python >= 3.12 provides safe tar
+extraction. The fetch script pins Homebrew formula revisions, obtains the official
+registry blobs, verifies every archive SHA-256, and never installs into the
+system Cellar. FFmpeg 8.0.1_4 needs libvpx.12; the script pins the corrected
+libvpx 1.16.0 formula revision separately to match that actual Mach-O dependency.
+
+```sh
+python3.13 scripts/fetch-sequoia-bottles.py --cellar "$TMPDIR/rondo-sequoia-cellar"
+python3.13 scripts/bundle-engines.py --app /path/to/Rondo.app \
+    --cellar "$TMPDIR/rondo-sequoia-cellar" --max-macos 15.0 --local-only \
+    --libreoffice-dmg /path/to/LibreOffice.dmg --calibre-dmg /path/to/calibre.dmg
+RONDO_TEST_MAX_MACOS=15.0 scripts/test-bundled-engines.sh /path/to/Rondo.app
+```
+
+All relocated CLI Mach-O objects retain their original deployment-target load
+commands. The maximum CLI target is 15.0, and the vendor bundle audit examines
+all arm64 loadable Mach-O binaries (including plugins/frameworks, not just
+entrypoints), retaining vendor signature and declared minimum OS. The target
+gate rejects newer files rather than rewriting the deployment targets.
+The historical dependency versions are for private preview use only; review
+current vulnerability/patch status and corresponding-source availability before
+a public release. A successful current-macOS smoke test and static target audit
+do not replace a real macOS 15.0 runtime test.

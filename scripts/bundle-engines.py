@@ -6,6 +6,7 @@ Current Homebrew bottles may require a newer macOS than Rondo itself: the
 manifest records the greatest Mach-O deployment target actually observed.
 """
 import argparse
+import struct
 import hashlib
 import json
 import os
@@ -47,7 +48,8 @@ def sha(path):
 
 
 def version_tuple(v):
-    return tuple(int(part) for part in v.split("."))
+    parts = tuple(int(part) for part in v.split("."))
+    return parts + (0,) * max(0, 3-len(parts))
 
 
 def macho(path):
@@ -66,6 +68,62 @@ def minos(path):
     if not versions:
         raise ValueError(f"cannot determine deployment target: {path}")
     return max(versions, key=version_tuple)
+
+
+def arm64_macho_minimum(path):
+    """Read LC_BUILD_VERSION / LC_VERSION_MIN_MACOSX in ARM64 Mach-O slices."""
+    with path.open("rb") as f:
+        header = f.read(8)
+        if len(header) < 8:
+            return None
+        offset = 0
+        magic = header[:4]
+        if magic in (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"):
+            count = struct.unpack(">I", header[4:])[0]
+            if count > 100:
+                return None
+            wide = magic == b"\xca\xfe\xba\xbf"
+            entry_size = 32 if wide else 20
+            for _ in range(count):
+                entry = f.read(entry_size)
+                cpu = struct.unpack_from(">I", entry)[0]
+                if cpu == 0x0100000c:
+                    offset = struct.unpack_from(">Q" if wide else ">I", entry, 8)[0]
+                    break
+            else:
+                return None
+        elif magic != b"\xcf\xfa\xed\xfe":
+            return None
+        f.seek(offset)
+        header = f.read(32)
+        if len(header) != 32:
+            return None
+        if struct.unpack_from("<I", header, 4)[0] != 0x0100000c:
+            return None
+        filetype, count, size = struct.unpack_from("<III", header, 12)
+        # Object files and static archives aren't loaded at runtime.
+        if filetype not in (2, 6, 8):
+            return None
+        if size > 100_000_000:
+            raise ValueError(f"unreasonable load commands: {path}")
+        cmds = f.read(size)
+        pos = 0
+        targets = []
+        for _ in range(count):
+            cmd, length = struct.unpack_from("<II", cmds, pos)
+            if length < 8 or pos + length > len(cmds):
+                raise ValueError(f"invalid Mach-O load commands: {path}")
+            if cmd == 0x32 and length >= 24:
+                platform, minimum = struct.unpack_from("<II", cmds, pos+8)
+                if platform == 1: # macOS
+                    targets.append(minimum)
+            elif cmd == 0x24 and length >= 16:
+                targets.append(struct.unpack_from("<I", cmds, pos+8)[0])
+            pos += length
+        if not targets:
+            raise ValueError(f"ARM64 runtime has no macOS minimum version: {path}")
+        value = max(targets)
+        return f"{value >> 16}.{(value >> 8) & 255}.{value & 255}"
 
 
 def links(path):
@@ -113,9 +171,11 @@ class Bundler:
         dest = self.provenance / "licenses" / key
         dest.mkdir()
         receipt = source / "INSTALL_RECEIPT.json"
-        if not receipt.is_file():
-            raise ValueError(f"missing Homebrew receipt: {source}")
-        shutil.copy2(receipt, dest)
+        bottle = source / "rondo-bottle.json"
+        if not receipt.is_file() and not bottle.is_file():
+            raise ValueError(f"missing Homebrew receipt or pinned bottle provenance: {source}")
+        proof = receipt if receipt.is_file() else bottle
+        shutil.copy2(proof, dest)
         rb = list((source / ".brew").glob("*.rb"))
         if len(rb) != 1:
             raise ValueError(f"missing formula recipe: {source}")
@@ -131,12 +191,20 @@ class Bundler:
         # Formula/receipt and SBOM are provenance, not corresponding-source compliance.
         self.formulas[key] = {"name": name, "version": version,
                               "formula_recipe": str((dest / rb[0].name).relative_to(self.provenance)),
-                              "recipe_sha256": sha(rb[0]), "receipt_sha256": sha(receipt)}
+                              "recipe_sha256": sha(rb[0]), "provenance_file": proof.name, "provenance_sha256": sha(proof)}
         return key
 
     def resolve(self, ref, owner, exepath):
         choices = []
-        if ref.startswith("@rpath/"):
+        if ref.startswith("@@HOMEBREW_CELLAR@@/"):
+            choices.append(self.cellar / ref.split("/", 1)[1])
+        elif ref.startswith("@@HOMEBREW_PREFIX@@/opt/"):
+            name, relative = ref[len("@@HOMEBREW_PREFIX@@/opt/"):].split("/",1)
+            versions = list((self.cellar / name).glob("*"))
+            if len(versions) != 1:
+                raise ValueError(f"expected exactly one pinned version for {name}")
+            choices.append(versions[0] / relative)
+        elif ref.startswith("@rpath/"):
             suffix = ref[len("@rpath/"):]
             for root in rpaths(owner) + (rpaths(exepath) if owner != exepath else []):
                 if root.startswith("@loader_path/"):
@@ -196,11 +264,17 @@ class Bundler:
                            "source_sha256": sha(source), "minimum_macos": version})
         return dest
 
-    def cli(self, brew):
+    def cli(self, brew, pinned=False):
         for formula, names in FORMULAS.items():
-            root = Path(run(brew, "--prefix", formula).strip()).resolve()
+            if pinned:
+                versions = list((self.cellar / formula).glob("*"))
+                if len(versions) != 1:
+                    raise ValueError(f"expected exactly one pinned version for {formula}")
+                root = versions[0]
+            else:
+                root = Path(run(brew, "--prefix", formula).strip()).resolve()
             for name in names:
-                src = root / ("libexec" if formula == "sevenzip" else "bin") / name
+                src = root / ("libexec" if formula == "sevenzip" and (root/"libexec"/name).is_file() else "bin") / name
                 self.copy_macho(src, src.resolve(), name)
         for path in self.copies.values():
             run("/usr/bin/codesign", "--force", "--sign", "-", path, stderr=subprocess.DEVNULL)
@@ -242,9 +316,20 @@ class Bundler:
         declared = str(plist.get("LSMinimumSystemVersion", "0.0"))
         entry = dest / "Contents/MacOS" / info["entry"]
         observed = self.add_minos(entry)
+        audited = {}
+        for file in dest.rglob("*"):
+            if file.is_symlink() or not file.is_file():
+                continue
+            value = arm64_macho_minimum(file)
+            if value:
+                audited[str(file.relative_to(dest))] = value
+        if not audited:
+            raise ValueError(f"no ARM64 vendor runtime found: {dest}")
+        observed = max([observed, *audited.values()], key=version_tuple)
+        self.min_version = max((observed, self.min_version), key=version_tuple)
         self.min_version = max((declared, self.min_version), key=version_tuple)
         return {**info, "bundle": f"apps/{info['name']}", "minimum_macos": max((declared, observed), key=version_tuple),
-                "entry_sha256": sha(entry)}
+                "entry_sha256": sha(entry), "audited_arm64_runtime_count": len(audited), "highest_runtime_targets": {p:v for p,v in audited.items() if version_tuple(v) == version_tuple(observed)}}
 
 
 def main():
@@ -253,6 +338,8 @@ def main():
     p.add_argument("--local-only", action="store_true", required=True,
                    help="Required: artifact is for private testing, not redistribution")
     p.add_argument("--brew", default="/opt/homebrew/bin/brew")
+    p.add_argument("--cellar", type=Path, help="Use an isolated, pinned bottle Cellar instead of global Homebrew")
+    p.add_argument("--max-macos", help="Reject if any bundled ARM64 runtime requires a newer macOS")
     p.add_argument("--libreoffice-dmg", type=Path)
     p.add_argument("--calibre-dmg", type=Path)
     p.add_argument("--allow-missing-apps", action="store_true", help="Explicit incomplete local dev bundle")
@@ -275,8 +362,8 @@ def main():
         stage.mkdir()
         provenance = Path(tmp) / "RondoEngineProvenance"
         provenance.mkdir()
-        b = Bundler(stage, provenance, Path(run(args.brew, "--cellar").strip()))
-        b.cli(args.brew)
+        b = Bundler(stage, provenance, args.cellar or Path(run(args.brew, "--cellar").strip()))
+        b.cli(args.brew, pinned=bool(args.cellar))
         apps = {}
         missing = []
         for kind, dmg in [("libreoffice", args.libreoffice_dmg), ("calibre", args.calibre_dmg)]:
@@ -284,6 +371,8 @@ def main():
                 apps[kind] = b.app(kind, dmg.resolve())
             else:
                 missing.append(kind)
+        if args.max_macos and version_tuple(b.min_version) > version_tuple(args.max_macos):
+            raise ValueError(f"bundle requires macOS {b.min_version}; maximum allowed is {args.max_macos}")
         manifest = {"schema": 1, "architecture": "arm64", "minimum_macos": b.min_version,
                     "redistribution": "LOCAL TEST ONLY — corresponding source and redistribution rights not yet audited",
                     "files": sorted(b.files, key=lambda x:x["path"]), "formulas": b.formulas,
