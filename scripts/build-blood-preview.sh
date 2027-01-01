@@ -2,7 +2,7 @@
 # Builds the isolated Apple Silicon Blood preview; does not touch stable dist/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ROOT="$PWD"
+ROOT="$(pwd -P)"
 VERSION="${1:-0.3.0-alpha.5}"
 if [ "$#" -gt 0 ]; then shift; fi
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]] || { echo 'Expected X.Y.Z-alpha.N' >&2; exit 2; }
@@ -50,9 +50,9 @@ swift scripts/make-icon.swift "$ICONSET"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 printf '%s' '["AppIntent","EntityQuery","AppEntity","TransientEntity","AppEnum","AppShortcutsProvider","AppShortcutProviding","AnyResolverProviding","DynamicOptionsProvider","_IntentValueRepresentable","AppIntentsPackage"]' > "$TMP/protocols.json"
 swiftc -sdk "$(xcrun --show-sdk-path)" -target arm64-apple-macos15.0 -swift-version 5 -parse-as-library \
-  -module-name Rondo -wmo -c Sources/Rondo/*.swift -o "$TMP/Rondo.o" \
+  -module-name Rondo -wmo -c "$ROOT"/Sources/Rondo/*.swift -o "$TMP/Rondo.o" \
   -emit-const-values-path "$TMP/Rondo.swiftconstvalues" -Xfrontend -const-gather-protocols-file -Xfrontend "$TMP/protocols.json"
-ls "$PWD"/Sources/Rondo/*.swift > "$TMP/sources.txt"
+ls "$ROOT"/Sources/Rondo/*.swift > "$TMP/sources.txt"
 echo "$TMP/Rondo.swiftconstvalues" > "$TMP/constvals.txt"
 xcrun appintentsmetadataprocessor --output "$APP/Contents/Resources" \
   --toolchain-dir "$(dirname "$(dirname "$(xcrun --find swiftc)")")" --module-name Rondo \
