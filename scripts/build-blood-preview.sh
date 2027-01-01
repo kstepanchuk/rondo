@@ -9,6 +9,7 @@ if [ "$#" -gt 0 ]; then shift; fi
 BASE="${VERSION%-alpha.*}"
 OUT="$ROOT/dist-blood/$VERSION"
 TARGET_MACOS="${RONDO_TARGET_MACOS:-15.0}"
+PYTHON="${RONDO_PYTHON:-python3}"
 [[ "$TARGET_MACOS" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "Invalid target macOS" >&2; exit 2; }
 APP="$OUT/Rondo Blood Preview.app"
 # Build a new staging folder only. Fail if a prior result exists instead of deleting it.
@@ -61,10 +62,10 @@ if [ "${RONDO_BUNDLE_ENGINES:-0}" = "1" ]; then
     ditto "$RONDO_PREBUILT_ENGINES_APP/Contents/Helpers/RondoEngines" "$APP/Contents/Helpers/RondoEngines"
     ditto "$RONDO_PREBUILT_ENGINES_APP/Contents/Resources/RondoEngineProvenance" "$APP/Contents/Resources/RondoEngineProvenance"
   else
-    python3 scripts/bundle-engines.py --app "$APP" --local-only "$@"
+    "$PYTHON" scripts/bundle-engines.py --app "$APP" --local-only "$@"
   fi
   # Reject incomplete portable builds and refuse a higher minimum than requested.
-  python3 - "$APP/Contents/Resources/RondoEngineProvenance/manifest.json" "$TARGET_MACOS" <<'PYMIN'
+  "$PYTHON" - "$APP/Contents/Resources/RondoEngineProvenance/manifest.json" "$TARGET_MACOS" <<'PYMIN'
 import json, sys, re
 m = json.load(open(sys.argv[1]))
 assert m['architecture'] == 'arm64' and not m['missing']
@@ -76,7 +77,7 @@ if ver(v) > ver(sys.argv[2]):
 PYMIN
 fi
 # Audit every nested arm64 executable/library (including vendor apps), not just entry points.
-python3 scripts/audit-macos-compat.py --app "$APP" --target "$TARGET_MACOS" --json "$OUT/compatibility.json"
+"$PYTHON" scripts/audit-macos-compat.py --app "$APP" --target "$TARGET_MACOS" --json "$OUT/compatibility.json"
 codesign --force --options runtime --entitlements Resources/Rondo.entitlements --sign - "$APP/Contents/MacOS/Rondo"
 codesign --force --options runtime --entitlements Resources/Rondo.entitlements --sign - "$APP"
 codesign --verify --deep --strict "$APP"

@@ -37,8 +37,8 @@ external executable. See [BUNDLED-ENGINES.md](BUNDLED-ENGINES.md) for audited
 inputs, provenance, smoke tests and mandatory redistribution gate.
 
 ```bash
-RONDO_BUNDLE_ENGINES=1 ./scripts/build-blood-preview.sh 0.3.0-alpha.1 \
-  --libreoffice-dmg /path/to/LibreOffice.dmg --calibre-dmg /path/to/calibre.dmg
+RONDO_PYTHON=python3.13 RONDO_BUNDLE_ENGINES=1 ./scripts/build-blood-preview.sh 0.3.0-alpha.2 \
+  --cellar "$TMPDIR/rondo-sequoia-cellar" --max-macos 15.0 --libreoffice-dmg /path/to/LibreOffice.dmg --calibre-dmg /path/to/calibre.dmg
 ```
 
 The default deployment target is macOS 15 Sequoia, Apple Silicon.
