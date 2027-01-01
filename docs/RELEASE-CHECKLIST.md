@@ -11,7 +11,7 @@
 
 ## Build locally from reviewed source
 
-Install the exact [Blood v0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30) toolchain for your platform and use the committed [lockfile](../BloodCore/package.lock) (first-party `csv` and `yaml`, version 0.1.0, repository commit `c28f09053cb2fdabfd3bd6ee6aa8222ad3614309`, content hashes pinned). Keep build caches private. The public source archive contains code and recipes, **not** prebuilt external engines. Pinning inputs does not by itself guarantee bit-for-bit reproducible binaries.
+Install the exact [Blood v0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30) toolchain for your platform and use the committed [lockfile](../BloodCore/package.lock) (first-party `csv` and `yaml`, version 0.1.0, repository commit `c28f09053cb2fdabfd3bd6ee6aa8222ad3614309`, content hashes pinned). The build scripts use `blood pkg fetch` to populate a cold cache, require the committed lockfile SHA-256 to remain unchanged, and run all checks, tests, lint and compilation with `--frozen`. Keep build caches private. The public source archive contains code and recipes, **not** prebuilt external engines. Pinning inputs does not by itself guarantee bit-for-bit reproducible binaries.
 
 ### macOS (Apple Silicon, target macOS 15)
 
