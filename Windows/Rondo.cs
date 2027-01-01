@@ -163,7 +163,7 @@ namespace Rondo.Windows
             if (args.Length == 1 && args[0] == "--smoke-test") {
                 using (var wheel = new RadialWheel((files,format)=>{}))
                 using (var main = new MainForm()) {
-                    Environment.ExitCode = wheel.Handle != IntPtr.Zero && main.Handle != IntPtr.Zero && RadialWheel.SectorIndex(190,60,2)==0 && RadialWheel.SectorIndex(190,190,2)==-1 ? 0 : 1;
+                    Environment.ExitCode = wheel.Handle != IntPtr.Zero && main.Handle != IntPtr.Zero && RadialWheel.SectorIndex(221,80,2)==0 && RadialWheel.SectorIndex(221,221,2)==-1 ? 0 : 1;
                 }
                 return;
             }

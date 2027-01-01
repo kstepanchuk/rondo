@@ -15,9 +15,11 @@ namespace Rondo.Windows
             Assert(RadialWheel.ForFiles(new[]{"test.csv"}).Length==2,"radial CSV has two options");
             Assert(RadialWheel.ForFiles(new[]{"a.csv","b.srt"}).Length==0,"radial mixed files are not offered incompatible conversions");
             Assert(RadialWheel.ForFiles(new[]{"a.yml"}).Length==2,"radial .yml alias");
-            Assert(RadialWheel.SectorIndex(310,190,2)==0 && RadialWheel.SectorIndex(70,190,2)==1 && RadialWheel.SectorIndex(190,190,2)==-1 && RadialWheel.SectorIndex(190,400,2)==-1,"radial clockwise hit-testing and cancel zone");
+            Assert(RadialWheel.SectorIndex(221,80,2)==0 && RadialWheel.SectorIndex(221,360,2)==1 && RadialWheel.SectorIndex(221,221,2)==-1 && RadialWheel.SectorIndex(0,0,2)==-1,"radial clockwise hit-testing and cancel zone");
             string dir = Path.Combine(Path.GetTempPath(), "Rondo тест " + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
+            Assert(RadialWheel.CommandsFor(WheelMode.Convert,new[]{"sample.csv"}).Length==2,"format-only wheel");
+            Assert(RadialWheel.CommandsFor(WheelMode.Convert,new string[0]).Length==0,"no speculative formats before drag payload");
             try {
                 string[] inputs = {
                     "1\r\n00:00:01,000 --> 00:00:02,500\r\nПривет\r\n\r\n",
@@ -46,6 +48,11 @@ namespace Rondo.Windows
                     if(i==3 || i==7) Assert(actual.StartsWith("name,city") || actual.StartsWith("city,name"),"CSV header output");
                     if(i==5 || i==6) Assert(actual.Contains("name:") && actual.Contains("city:"),"YAML mapping output");
                 }
+                string valid=Path.Combine(dir,"check.txt"); File.WriteAllText(valid,"Привет",Utf8);
+                Assert(RadialWheel.CommandsFor(WheelMode.Tools,new[]{valid}).Length==3 && RadialWheel.CommandsFor(WheelMode.Actions,new[]{valid}).Length==2,"tools and actions offered for local file");
+                Assert(RondoContext.ValidUtf8(valid),"UTF-8 tool validates Cyrillic");
+                File.WriteAllBytes(valid,new byte[]{0xff,0xff}); Assert(!RondoContext.ValidUtf8(valid),"UTF-8 tool rejects invalid bytes");
+                File.WriteAllText(valid,"abc",Utf8); Assert(RondoContext.Hash(valid)=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","SHA-256 tool matches known vector");
                 string bad=Path.Combine(dir,"wrong.json");
                 File.WriteAllText(bad,"not-json",Utf8);
                 bool rejected=false;
