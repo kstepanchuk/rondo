@@ -23,7 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let i=args.firstIndex(of:"--qa-phone"), i+1<args.count {
             setenv("RONDO_PRINT_SHARE_URL","1",1)
-            do { try PhoneShare.startLoopbackTest(URL(fileURLWithPath:args[i+1])) }
+            let lifetime = i + 2 < args.count ? Double(args[i + 2]) : nil
+            do { try PhoneShare.startLoopbackTest(URL(fileURLWithPath:args[i+1]), lifetime: lifetime) }
             catch { print("FAIL phone fixture: \(error.localizedDescription)"); exit(1) }
             RunLoop.main.run(until:Date().addingTimeInterval(15))
             PhoneShare.stopLoopbackTest(); exit(0)
@@ -37,6 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             _ = NSApplication.shared
             do { try MacQA.core(args[i+1],root:URL(fileURLWithPath:args[i+2],isDirectory:true)); exit(0) }
             catch { print("FAIL QA: \(error.localizedDescription)"); exit(1) }
+        }
+        if let i = args.firstIndex(of: "--qa-hardening"), i + 1 < args.count {
+            do { try HardeningTests.run(URL(fileURLWithPath: args[i + 1], isDirectory: true)); exit(0) }
+            catch { print("FAIL hardening: \(error.localizedDescription)"); exit(1) }
         }
         if let i = args.firstIndex(of: "--queue-crash-test"), i + 2 < args.count {
             do { try QueueTests.crashFixture(URL(fileURLWithPath: args[i + 1], isDirectory: true), point: args[i + 2]); exit(0) }

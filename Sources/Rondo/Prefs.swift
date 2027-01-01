@@ -115,7 +115,6 @@ enum Paths {
 
     /// A non-existing URL in `dir` named `base.ext`, adding " (2)", " (3)"… if needed.
     static func unique(_ dir: URL, _ base: String, _ ext: String?) -> URL {
-        let fm = FileManager.default
         func make(_ n: Int) -> URL {
             let name = n == 1 ? base : "\(base) (\(n))"
             let u = dir.appendingPathComponent(name)
@@ -123,7 +122,7 @@ enum Paths {
             return u
         }
         var n = 1
-        while fm.fileExists(atPath: make(n).path) { n += 1 }
+        while !OutputPublication.available(make(n)) && n < 100_000 { n += 1 }
         return make(n)
     }
 
@@ -150,14 +149,27 @@ enum Paths {
         return output
     }
 
-    static func out(for src: URL, ext: String?, suffix: String = "") -> URL {
-        unique(dir(for: src), src.deletingPathExtension().lastPathComponent + suffix, ext)
+    static func result(_ dir: URL, _ base: String, _ ext: String?) throws -> URL {
+        guard !base.isEmpty, base != ".", base != "..", !base.contains("/"),
+              ext.map({ !$0.contains("/") }) ?? true else {
+            throw RondoError("Invalid output filename")
+        }
+        var destination = dir.appendingPathComponent(base)
+        if let ext, !ext.isEmpty { destination = destination.appendingPathExtension(ext) }
+        guard let publication = OutputPublication.current else {
+            throw RondoError("Missing output publication scope")
+        }
+        return try publication.stage(destination)
+    }
+
+    static func out(for src: URL, ext: String?, suffix: String = "") throws -> URL {
+        try result(dir(for: src), src.deletingPathExtension().lastPathComponent + suffix, ext)
     }
 
     static func temp() -> URL {
         let u = FileManager.default.temporaryDirectory
             .appendingPathComponent("rondo-" + UUID().uuidString, isDirectory: true)
-        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         return u
     }
 }

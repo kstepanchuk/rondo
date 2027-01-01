@@ -15,6 +15,7 @@ namespace Rondo.Windows
     {
         internal readonly WinQueueLedger Ledger;
         readonly WinQueueExecutor executor;
+        readonly Func<string,Conversion> resolve;
         readonly Dictionary<string,Dictionary<string,Observation>> observations=new Dictionary<string,Dictionary<string,Observation>>();
         sealed class Observation {internal WinFileVersion Version;internal long When;}
         System.Threading.Timer timer;
@@ -42,13 +43,14 @@ namespace Rondo.Windows
                 new FileInfo(p).Length+":"+File.GetLastWriteTimeUtc(p).Ticks);
             return "win-queue-v1|"+AppHash.Value+"|"+id+"|"+String.Join("|",versions);
         }
-        internal WinQueueManager(string directory)
+        internal WinQueueManager(string directory,Func<string,Conversion> resolver=null)
         {
+            resolve=resolver??Find;
             Ledger=new WinQueueLedger(directory);
             try{
                 Ledger.Recover();
                 executor=new WinQueueExecutor(Ledger,(job,stage)=>{
-                    var format=Find(job.Operation);
+                    var format=resolve(job.Operation);
                     if(format==null||!Core.Matches(job.Source,format))throw new IOException("Операция недоступна для исходника.");
                     return Core.ConvertAsync(job.Source,format,stage);
                 },job=>Configuration(job.Operation));
@@ -112,7 +114,7 @@ namespace Rondo.Windows
         static Dictionary<string,WinFileVersion> Files(string folder)
         {
             try{
-                if(!Directory.Exists(folder)||(File.GetAttributes(folder)&FileAttributes.ReparsePoint)!=0)return null;
+                if(!WinDirectoryPath.Ordinary(folder))return null;
                 var result=new Dictionary<string,WinFileVersion>(StringComparer.OrdinalIgnoreCase);
                 foreach(var f in Directory.EnumerateFiles(folder)){
                     if(Path.GetFileName(f).StartsWith(".",StringComparison.Ordinal))continue;
@@ -130,6 +132,7 @@ namespace Rondo.Windows
             if(folder.IndexOf(".rondo-stage-",StringComparison.OrdinalIgnoreCase)>=0)throw new IOException("Нельзя наблюдать за staging.");
             var entries=Files(folder);if(entries==null)throw new IOException("Папка недоступна или является ссылкой.");
             var j=Ledger.Snapshot(); var output=Path.Combine(folder,"Done");
+            if(!WinDirectoryPath.Ordinary(output,true))throw new IOException("Папка результатов недоступна или перемещена.");
             if(j.Rules.Any(r=>Within(r.Output,folder)||Within(output,r.Folder)||String.Equals(r.Folder,folder,StringComparison.OrdinalIgnoreCase)&&r.Operation==format.Command))
                 throw new IOException("Повторная папка или конфликт с папкой результатов.");
             var rnew=new WinWatchRule{Id=Guid.NewGuid().ToString("N"),Folder=folder,Operation=format.Command,Title=format.Title,Baseline=entries};
@@ -141,23 +144,26 @@ namespace Rondo.Windows
             var state=Ledger.Snapshot();var now=DateTime.UtcNow.Ticks;
             foreach(var rule in state.Rules){
                 if(state.Rules.Any(r=>Within(r.Output,rule.Folder))||rule.Folder.IndexOf(".rondo-stage-",StringComparison.OrdinalIgnoreCase)>=0)continue;
-                var entries=Files(rule.Folder);if(entries==null)continue;
+                var entries=Files(rule.Folder);if(entries==null||!WinDirectoryPath.Ordinary(rule.Output,true))continue;
+                // Keep the rule and source versions pending while the optional engine is unavailable.
+                // No terminal job is created because installation may be completed later.
+                var format=resolve(rule.Operation);
+                if(format==null){observations.Remove(rule.Id);continue;}
                 Dictionary<string,Observation> seen;
                 if(!observations.TryGetValue(rule.Id,out seen))observations[rule.Id]=seen=new Dictionary<string,Observation>(StringComparer.OrdinalIgnoreCase);
                 foreach(var path in seen.Keys.ToArray())if(!entries.ContainsKey(path)||!seen[path].Version.Same(entries[path]))seen.Remove(path);
                 foreach(var pair in entries){
                     WinFileVersion baseline;var path=pair.Key;var version=pair.Value;
-                    if(rule.Baseline.TryGetValue(path,out baseline)&&baseline.Same(version)||Ledger.Produced(path,version)||
-                       state.Jobs.Any(j=>j.WatchKey==rule.Id&&String.Equals(j.Source,path,StringComparison.OrdinalIgnoreCase)&&j.SourceVersion.Same(version))){seen.Remove(path);continue;}
-                    var format=Find(rule.Operation);
-                    if(format!=null&&!Core.Matches(path,format))continue; // unrelated source extensions; never process blindly
+                    if(rule.Baseline.TryGetValue(path,out baseline)&&baseline.Same(version)||WinQueueLedger.Produced(state,version)||
+                       state.Jobs.Any(j=>!j.UnavailableSkip&&j.WatchKey==rule.Id&&String.Equals(j.Source,path,StringComparison.OrdinalIgnoreCase)&&j.SourceVersion.Same(version))){seen.Remove(path);continue;}
+                    if(!Core.Matches(path,format))continue; // unrelated source extensions; never process blindly
                     Observation observed;
                     if(!seen.TryGetValue(path,out observed)){seen[path]=new Observation{Version=version,When=now};continue;}
                     if(now-observed.When<TimeSpan.FromSeconds(2).Ticks||!version.Same(WinFileVersion.Read(path)))continue;
                     // If the user removed this rule while scanning, a stale snapshot must not re-enqueue.
-                    if(!Ledger.Snapshot().Rules.Any(r=>r.Id==rule.Id)){seen.Remove(path);continue;}
+                    var latest=Ledger.Snapshot();
+                    if(!latest.Rules.Any(r=>r.Id==rule.Id)||WinQueueLedger.Produced(latest,version)){seen.Remove(path);continue;}
                     var job=WinQueueJob.Create(path,version,rule.Operation,rule.Title,rule.Output,Configuration(rule.Operation),Guid.NewGuid().ToString("N"),rule.Id);
-                    if(format==null){job.Phase=WinJobPhase.Skipped;job.Note="Инструмент этого правила недоступен.";}
                     var added=Ledger.Enqueue(new[]{job});seen.Remove(path);if(added.Count>0)Notify();
                 }
             }
@@ -231,7 +237,7 @@ namespace Rondo.Windows
                 var item=new ListViewItem(new[]{Path.GetFileName(j.Source),(j.WatchKey==null?"":"Папка · ")+j.Title,Phase(j.Phase),j.Attempts.ToString(),j.Output??j.Note??""}){Tag=j.Id,Selected=j.Id==selected};jobs.Items.Add(item);
             }jobs.EndUpdate();
             selected=Selected(rules);rules.BeginUpdate();rules.Items.Clear();
-            foreach(var r in state.Rules)rules.Items.Add(new ListViewItem(new[]{r.Folder,r.Title,r.Output}){Tag=r.Id,Selected=r.Id==selected});rules.EndUpdate();
+            foreach(var r in state.Rules)rules.Items.Add(new ListViewItem(new[]{r.Folder,r.Title+(WinQueueManager.Find(r.Operation)==null?" (ожидает движок)":""),r.Output}){Tag=r.Id,Selected=r.Id==selected});rules.EndUpdate();
         }
     }
 }

@@ -15,7 +15,7 @@ Install the exact [Blood v0.0.30](https://github.com/anomalyco/blood/releases/ta
 
 ### macOS (Apple Silicon, target macOS 15)
 
-- Use Xcode and command line tools with Python 3.12+ for bundling. Build a minimal local preview using `./scripts/build-blood-preview.sh 0.3.0-alpha.5`; it copies the Blood core and notices but not third-party engines.
+- Use Xcode and command line tools with Python 3.12+ for bundling. Build a public app/Blood-only preview using `RONDO_PUBLIC_PREVIEW=1 ./scripts/build-blood-preview.sh 0.3.0-alpha.5`; it copies the Blood core and notices but not third-party engines.
 - For a complete **private local** preview, fetch the pinned Sequoia bottle inputs, build the additional HAP/HDR helper and get the signed LibreOffice/calibre DMGs from the exact declared URLs. Use the actual path to your Python executable and fresh work/output directories, e.g.:
 
 ```sh
@@ -38,9 +38,13 @@ Run the package's smoke/test scripts with the resulting application path, includ
 .\Windows\build.ps1 -BloodExe 'C:\path\to\blood.exe' -WithOffice
 ```
 
-The script downloads SHA-256-pinned FFmpeg, Pandoc, 7-Zip, Poppler and qpdf. Optional `-WithOffice` fetches the signed LibreOffice MSI and creates an administrative image (not an ordinary installation). `-SkipBundle` reuses a prepared local tool directory for the existing integration suite; it is **not** a standalone engine-free build switch because media tests need external engines. `-RuntimeDll` can copy a locally provided signed redistributable DLL for private testing, subject to Microsoft's license. Copying a signed DLL does not establish a right to redistribute it publicly. Use the official [Visual C++ runtime prerequisite](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) when appropriate. See [Windows README](../Windows/README.md).
+The script downloads SHA-256-pinned FFmpeg, Pandoc, 7-Zip, Poppler and qpdf. Optional `-WithOffice` fetches the signed LibreOffice MSI and creates an administrative image (not an ordinary installation). `-SkipBundle` reuses a prepared local tool directory for the existing integration suite. For the engine-free build, use `.\Windows\build.ps1 -Thin -BloodExe C:\path\to\blood.exe` with a fresh output folder, then `.\Windows\installer\build-installer.ps1` using the verified helper, notices and pinned Inno compiler. The thin build tests the native core, queue/watch, actual manifest and configuration, and app smoke, but does not claim optional-engine parity. `-RuntimeDll` can copy a locally provided signed redistributable DLL for private testing, subject to Microsoft's license. Copying a signed DLL does not establish a right to redistribute it publicly. Use the official [Visual C++ runtime prerequisite](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) when appropriate. See [Windows README](../Windows/README.md).
 
 Run `Rondo.Tests.exe`, `Rondo.ParityTests.exe`, `Windows/test-durable-queue.ps1` and `Rondo.exe --smoke-test` with the actual staged Windows build. Test Explorer interaction separately. Retain all notices in local folders. Do not upload the engine bundle, Office engine pack or whole ZIP as a public asset.
+
+## Native preview CI
+
+The branch-specific [preview CI](../.github/workflows/blood-preview-ci.yml) builds on macOS 15 ARM64 and Windows x64, checks pinned compiler/lock drift, verifies thin artifacts, and runs native app/semantic regression tests. It uploads short-lived Actions test artifacts only, never GitHub Releases. Before publication, review green results, actual package hashes and the exact source commit; it is not an OS compatibility certification.
 
 ## Binary release: unresolved gates
 

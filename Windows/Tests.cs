@@ -53,6 +53,37 @@ namespace Rondo.Windows
                 Assert(RondoContext.ValidUtf8(valid),"UTF-8 tool validates Cyrillic");
                 File.WriteAllBytes(valid,new byte[]{0xff,0xff}); Assert(!RondoContext.ValidUtf8(valid),"UTF-8 tool rejects invalid bytes");
                 File.WriteAllText(valid,"abc",Utf8); Assert(RondoContext.Hash(valid)=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","SHA-256 tool matches known vector");
+                var textFormat=Core.AllFormats.Single(f=>f.Command=="text-utf8");
+                var utf16=Path.Combine(dir,"utf16.txt");
+                File.WriteAllText(utf16,"Привет 🌍",new UnicodeEncoding(false,true,true));
+                var utf16Out=Core.ConvertAsync(utf16,textFormat,null).GetAwaiter().GetResult();
+                Assert(File.ReadAllText(utf16Out,Utf8)=="Привет 🌍","UTF-16 conversion preserves text");
+                var badUtf16=Path.Combine(dir,"bad-utf16.txt");
+                File.WriteAllBytes(badUtf16,new byte[]{0xff,0xfe,0x00,0xd8});
+                bool utf16Rejected=false;
+                try{Core.ConvertAsync(badUtf16,textFormat,null).GetAwaiter().GetResult();}catch(IOException){utf16Rejected=true;}
+                Assert(utf16Rejected&&Directory.GetFiles(dir,"bad-utf16*").Length==1,"malformed UTF-16 rejected without output");
+                string watch=Path.Combine(dir,"watch");Directory.CreateDirectory(watch);
+                bool available=true;
+                using(var q=new WinQueueManager(Path.Combine(dir,"watch-journal"),id=>available?WinQueueManager.Find(id):null)){
+                    q.AddRule(watch,textFormat);
+                    available=false;
+                    File.WriteAllText(Path.Combine(watch,"waiting.txt"),"queued",Utf8);
+                    File.WriteAllBytes(Path.Combine(watch,"unrelated.png"),new byte[]{1,2,3});
+                    q.Scan();System.Threading.Thread.Sleep(2100);q.Scan();
+                    Assert(q.Ledger.Snapshot().Jobs.Count==0,"watch pauses while engine unavailable");
+                    available=true;q.Scan();System.Threading.Thread.Sleep(2100);q.Scan();
+                    Assert(q.Ledger.Snapshot().Jobs.Count==1,"watch resumes only matching extension");
+                    var resumed=q.Step().GetAwaiter().GetResult();
+                    Assert(resumed.Phase==WinJobPhase.Succeeded&&File.ReadAllText(resumed.Output,Utf8)=="queued","resumed watch publishes correct output");
+                }
+                string zip=Path.Combine(dir,"normal.zip");
+                using(var z=new System.IO.Compression.ZipArchive(new FileStream(zip,FileMode.CreateNew),System.IO.Compression.ZipArchiveMode.Create)){
+                    using(var w=new StreamWriter(z.CreateEntry("hello.txt").Open(),Utf8))w.Write("ordinary archive");
+                }
+                var unpack=Core.AllFormats.Single(f=>f.Command=="unpack");
+                var extracted=Core.ConvertAsync(zip,unpack,dir).GetAwaiter().GetResult();
+                Assert(File.ReadAllText(Path.Combine(extracted,"hello.txt"),Utf8)=="ordinary archive","ordinary ZIP preserved");
                 string bad=Path.Combine(dir,"wrong.json");
                 File.WriteAllText(bad,"not-json",Utf8);
                 bool rejected=false;

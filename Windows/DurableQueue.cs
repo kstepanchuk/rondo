@@ -33,7 +33,10 @@ namespace Rondo.Windows
         internal static WinFileVersion Read(string path)
         {
             // Access attributes only, open the reparse point itself instead of following it.
-            using(var h=CreateFile(path,0x80,7,IntPtr.Zero,3,0x00200000,IntPtr.Zero)){
+            string absolute=Path.GetFullPath(path);
+            if(absolute.Length>=260&&!absolute.StartsWith(@"\\?\",StringComparison.Ordinal))
+                absolute=absolute.StartsWith(@"\\",StringComparison.Ordinal)?@"\\?\UNC\"+absolute.Substring(2):@"\\?\"+absolute;
+            using(var h=CreateFile(absolute,0x80,7,IntPtr.Zero,3,0x00200000,IntPtr.Zero)){
                 Info i; Basic b;
                 if(h.IsInvalid||!GetFileInformationByHandle(h,out i)||(i.Attributes&(0x10|0x400))!=0)return null;
                 long change=GetFileInformationByHandleEx(h,0,out b,(uint)Marshal.SizeOf(typeof(Basic)))?b.Change:0;
@@ -43,6 +46,26 @@ namespace Rondo.Windows
         }
         internal bool Same(WinFileVersion other){return Published(other)&&Changed==other.Changed;}
         internal bool Published(WinFileVersion other){return other!=null&&Volume==other.Volume&&Index==other.Index&&Size==other.Size&&Write==other.Write&&Created==other.Created;}
+    }
+    // Watched folders and queue output must be ordinary directories. Refuse redirecting
+    // path components rather than choosing an unexpected destination.
+    internal static class WinDirectoryPath
+    {
+        internal static bool Ordinary(string path,bool allowMissingLeaf=false)
+        {
+            try{
+                var current=new DirectoryInfo(Path.GetFullPath(path));bool first=true;
+                while(current!=null){
+                    try{
+                        var attributes=File.GetAttributes(current.FullName);
+                        if((attributes&FileAttributes.Directory)==0||(attributes&FileAttributes.ReparsePoint)!=0)return false;
+                    }catch(FileNotFoundException){if(!first||!allowMissingLeaf)return false;}
+                     catch(DirectoryNotFoundException){if(!first||!allowMissingLeaf)return false;}
+                    current=current.Parent;first=false;
+                }
+                return true;
+            }catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}
+        }
     }
     [DataContract] internal enum WinJobPhase
     {
@@ -63,6 +86,7 @@ namespace Rondo.Windows
         [DataMember] public int Attempts,PublishAttempts;
         [DataMember] public long NotBefore;
         [DataMember] public bool CancelRequested;
+        internal bool UnavailableSkip {get{return Phase==WinJobPhase.Skipped&&Note=="Инструмент этого правила недоступен.";}}
         internal bool Terminal {get{return Phase==WinJobPhase.Succeeded||Phase==WinJobPhase.Skipped||Phase==WinJobPhase.Failed||Phase==WinJobPhase.Cancelled;}}
         internal static WinQueueJob Create(string source,WinFileVersion version,string command,string title,string output,string config,string batch,string watch=null)
         {
@@ -138,7 +162,7 @@ namespace Rondo.Windows
                 var added=new List<WinQueueJob>();
                 foreach(var job in jobs){
                     if(job.WatchKey!=null&&!j.Rules.Any(r=>r.Id==job.WatchKey))continue;
-                    if(job.WatchKey!=null&&j.Jobs.Any(x=>x.WatchKey==job.WatchKey&&String.Equals(x.Source,job.Source,StringComparison.OrdinalIgnoreCase)&&x.SourceVersion.Same(job.SourceVersion)))continue;
+                    if(job.WatchKey!=null&&j.Jobs.Any(x=>!x.UnavailableSkip&&x.WatchKey==job.WatchKey&&String.Equals(x.Source,job.Source,StringComparison.OrdinalIgnoreCase)&&x.SourceVersion.Same(job.SourceVersion)))continue;
                     j.Jobs.Add(job);added.Add(job);
                 }return added;
             });
@@ -162,10 +186,13 @@ namespace Rondo.Windows
         internal WinQueueJob Get(string id){return Snapshot().Jobs.FirstOrDefault(x=>x.Id==id);}
         internal bool Produced(string path,WinFileVersion stamp)
         {
-            var j=Snapshot();WinFileVersion known;
-            if(j.KnownOutputs.TryGetValue(path,out known)&&known.Published(stamp))return true;
-            return j.Jobs.Any(x=>(String.Equals(x.Output,path,StringComparison.OrdinalIgnoreCase)&&x.OutputVersion!=null&&x.OutputVersion.Published(stamp))||
-                (x.Plan!=null&&String.Equals(x.Plan.Destination,path,StringComparison.OrdinalIgnoreCase)&&x.Plan.Version.Published(stamp)));
+            return Produced(Snapshot(),stamp);
+        }
+        internal static bool Produced(WinJournal j,WinFileVersion stamp)
+        {
+            if(j.KnownOutputs.Values.Any(known=>known.Published(stamp)))return true;
+            return j.Jobs.Any(x=>(x.OutputVersion!=null&&x.OutputVersion.Published(stamp))||
+                (x.Plan!=null&&x.Plan.Version.Published(stamp)));
         }
         internal void NoteOutput(string path)
         {
@@ -229,8 +256,13 @@ namespace Rondo.Windows
                 if(!job.SourceVersion.Same(WinFileVersion.Read(job.Source)))throw new IOException("Исходник изменился или исчез. Выберите его заново.");
                 if(configuration(job)!=job.Configuration)throw new IOException("Версия конвертации изменилась. Проверьте и повторите.");
                 if(ledger.Get(job.Id).CancelRequested)throw new OperationCanceledException();
+                if(job.WatchKey!=null&&!WinDirectoryPath.Ordinary(job.OutputDirectory,true))
+                    throw new IOException("Папка результатов недоступна или перемещена.");
                 Directory.CreateDirectory(job.OutputDirectory);
-                stage=Path.Combine(job.OutputDirectory,".rondo-stage-"+job.Id+"-"+Guid.NewGuid().ToString("N"));
+                if(job.WatchKey!=null&&!WinDirectoryPath.Ordinary(job.OutputDirectory))
+                    throw new IOException("Папка результатов недоступна или перемещена.");
+                stage=Path.Combine(job.OutputDirectory,".rondo-stage-"+job.Id.Substring(0,8)+"-"+Guid.NewGuid().ToString("N").Substring(0,12));
+                if(Exists(stage)){stage=null;throw new IOException("Временная папка уже существует.");}
                 Directory.CreateDirectory(stage);
                 // Hidden on Windows, where a dot prefix alone does not hide a folder.
                 try{File.SetAttributes(stage,File.GetAttributes(stage)|FileAttributes.Hidden);}catch{}
@@ -271,8 +303,9 @@ namespace Rondo.Windows
         {
             var plan=job.Plan;if(plan==null){Fail(job.Id,"Нет журнала публикации.");return;}
             string stageFolder=Path.GetDirectoryName(plan.Stage);
-            if(!EqualPath(Path.GetDirectoryName(stageFolder),job.OutputDirectory)||!Path.GetFileName(stageFolder).StartsWith(".rondo-stage-"+job.Id+"-",StringComparison.Ordinal)||
+            if(!EqualPath(Path.GetDirectoryName(stageFolder),job.OutputDirectory)||!(Path.GetFileName(stageFolder).StartsWith(".rondo-stage-"+job.Id+"-",StringComparison.Ordinal)||Path.GetFileName(stageFolder).StartsWith(".rondo-stage-"+job.Id.Substring(0,8)+"-",StringComparison.Ordinal))||
                !EqualPath(Path.GetDirectoryName(plan.Destination),job.OutputDirectory)){Fail(job.Id,"Некорректный путь публикации.");return;}
+            if(job.WatchKey!=null&&!WinDirectoryPath.Ordinary(job.OutputDirectory)){Fail(job.Id,"Папка результатов недоступна или перемещена.");return;}
             var staged=WinFileVersion.Read(plan.Stage);var dest=WinFileVersion.Read(plan.Destination);
             if(staged==null&&plan.Version.Published(dest)){Finish(job.Id,plan);return;}
             if(!plan.Version.Published(staged)){Fail(job.Id,"Подготовленный результат изменён или отсутствует.");return;}

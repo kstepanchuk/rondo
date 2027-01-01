@@ -1,19 +1,73 @@
 namespace rondocore
 
-// Preserve the same comma/semicolon/tab detection used by Rondo's native backend.
-priv fn csv_delimiter(text: str) -> u8 {
-    let first = text.split("\n")
-    let line = if first.len() > 0 { first[0] } else { "" }
+@derive(Copy)
+pub enum DataError {
+    DuplicateKey,
+    EmptyHeader,
+    DuplicateHeader,
+    UnequalColumnCount,
+    AmbiguousDelimiter,
+    MixedRows,
+}
+
+// A BOM is an encoding marker, not part of the JSON value/header/cue.
+pub fn without_bom(text: str) -> str {
+    if text.len() >= 3 && text.byte(0) == 0xEF && text.byte(1) == 0xBB && text.byte(2) == 0xBF { return text[3..text.len()].clone() }
+    text.clone()
+}
+
+priv fn check_keys(value: std.json.Value) fails { DataError } {
+    match value {
+        .Object { keys, values } => {
+            let sorted: Vec<str> = []
+            for i in 0..keys.len() { sorted.push(keys[i].clone()) }
+            sorted.sort()
+            for i in 1..sorted.len() {
+                if sorted[i] == sorted[i - 1] { fail .DuplicateKey }
+            }
+            for i in 0..values.len() { check_keys(values[i])? }
+        },
+        .List { items } => {
+            for i in 0..items.len() { check_keys(items[i])? }
+        },
+        _ => {}
+    }
+}
+
+pub fn strict_json(text: str) -> std.json.Value fails { std.json.Bad, DataError } {
+    let source = without_bom(text)
+    // Doc parser can reject unpaired surrogate escapes; Value retains the exact
+    // original numeric lexeme rather than converting finite decimals via f64.
+    let _ = std.json.Doc.parse_with(source, std.json.ParseOptions { surrogates: .Reject, max_depth: 64 })?
+    let root = std.json.Value.parse(source)?
+    check_keys(root)?
+    root
+}
+
+// Count separators outside quotes across the first logical record. Doubled
+// quotes toggle twice, and embedded newlines do not terminate a quoted field.
+// Reject multiple nonzero candidates rather than silently selecting the wrong one.
+priv fn csv_delimiter(text: str) -> u8 fails { DataError } {
+    let counts: Vec<u64> = [0, 0, 0]
+    let quoted = false
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == '"' { quoted = !quoted }
+        if quoted { continue }
+        if c == '\n' || c == '\r' { break }
+        if c == ',' { counts[0] += 1 }
+        if c == ';' { counts[1] += 1 }
+        if c == '\t' { counts[2] += 1 }
+    }
     let choices: Vec<u8> = [',', ';', '\t']
     let best: u8 = ','
-    let best_count: u64 = 0
-    for choice in choices {
-        let count: u64 = 0
-        for i in 0..line.len() {
-            if line.byte(i) == choice { count += 1 }
-        }
-        if count > best_count { best = choice; best_count = count }
+    let candidates: u64 = 0
+    for i in 0..choices.len() {
+        if counts[i] > 0 { best = choices[i]; candidates += 1 }
     }
+    // Multiple unquoted separator types can both produce valid, different
+    // tables. Require quoting (or the explicit .tsv format) rather than guess.
+    if candidates > 1 { fail .AmbiguousDelimiter }
     best
 }
 
@@ -25,49 +79,50 @@ priv fn scalar_json(value: str) -> str {
     if integer is .Some(n) {
         if "$n" == value { return "$n" }
     }
-    if value.contains(".") {
-        let parsed: Option<std.json.Value> = try std.json.Value.parse(value)
-        if parsed is .Some(v) {
-            if v.is_number() { return v.encode() }
-        }
+    // Preserve valid numeric lexemes exactly (including values above i64 and
+    // high-precision decimals). Non-JSON numeric strings such as 001 stay strings.
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(value)
+    if parsed is .Some(v) {
+        if v.is_number() && value == value.trim() { return v.encode() }
     }
     std.json.encode(value)
 }
 
-pub fn csv_to_json(text: str) -> str fails { csv.Error, std.Malformed, std.json.Bad } {
-    let normalized = text.replace("\r\n", "\n")
-    let bytes = std.bytes.of_str(normalized)
-    let opts = csv.Options { delimiter: csv_delimiter(normalized) }
-    let cursor = csv.Cursor.new(csv.bom_len(bytes), 1)
+pub fn csv_to_json(text: str, tsv: bool = false) -> str fails { csv.Error, std.Malformed, std.json.Bad, DataError } {
+    let source = without_bom(text)
+    let bytes = std.bytes.of_str(source)
+    let delimiter = if tsv { '\t' } else { csv_delimiter(source)? }
+    let opts = csv.Options { delimiter, strict_quotes: true }
+    let cursor = csv.Cursor.new(0, 1)
     let rec = csv.OwnedRecord.new()
     let header: Vec<str> = []
     if cursor.next_record(bytes, opts, mut rec)? is .Some(_) {
-        for i in 0..rec.len() { header.push(std.text.from_utf8_slice(rec.field(i))?) }
+        for i in 0..rec.len() {
+            let name = std.text.from_utf8_slice(rec.field(i))?
+            if name.is_empty() { fail .EmptyHeader }
+            header.push(name)
+        }
+    }
+    let sorted = header.clone()
+    sorted.sort()
+    for i in 1..sorted.len() {
+        if sorted[i] == sorted[i - 1] { fail .DuplicateHeader }
     }
     let result = "["
     let first_row = true
     while cursor.next_record(bytes, opts, mut rec)? is .Some(_) {
-        let blank = true
-        for i in 0..rec.len() {
-            if !rec.field(i).is_empty() { blank = false }
-        }
-        if blank { continue }
+        // Ignore an entirely blank physical record, but retain explicit empty
+        // fields ("" or commas); never pad or discard malformed-width records.
+        if rec.raw().len == 0 { continue }
+        if rec.len() != header.len() { fail .UnequalColumnCount }
         if !first_row { result.push(",") }
         first_row = false
         result.push("{")
-        let first = true
         for i in 0..header.len() {
-            if header[i].is_empty() { continue }
-            // A repeated header has last-column-wins semantics in the Swift implementation.
-            let repeated = false
-            for j in i + 1..header.len() { if header[i] == header[j] { repeated = true } }
-            if repeated { continue }
-            if !first { result.push(",") }
-            first = false
+            if i > 0 { result.push(",") }
             result.push(std.json.encode(header[i]))
             result.push(":")
-            let value = if i < rec.len() { std.text.from_utf8_slice(rec.field(i))? } else { "" }
-            result.push(scalar_json(value))
+            result.push(scalar_json(std.text.from_utf8_slice(rec.field(i))?))
         }
         result.push("}")
     }
@@ -92,22 +147,25 @@ priv fn csv_line(mut out: std.bytes.Bytes, fields: Vec<str>) {
     out.push_byte('\n')
 }
 
-pub fn json_to_csv(text: str) -> str fails { std.json.Bad, std.Malformed } {
-    let root = std.json.Value.parse(text)?
+pub fn json_to_csv(text: str) -> str fails { std.json.Bad, std.Malformed, DataError } {
+    let root = strict_json(text)?
     let rows: Vec<std.json.Value> = []
     match root {
         .List { items } => { for i in 0..items.len() { rows.push(items[i].clone()) } },
         _ => rows.push(root.clone())
     }
     let headers: Vec<str> = []
+    let object_rows: u64 = 0
     for row in rows {
         if row is .Object { keys, values: _ } {
+            object_rows += 1
             let sorted: Vec<str> = []
             for i in 0..keys.len() { sorted.push(keys[i].clone()) }
             sorted.sort()
-            for k in sorted { if !headers.contains(k) { headers.push(k.clone()) } }
+            for k in sorted { if k.is_empty() { fail .EmptyHeader }; if !headers.contains(k) { headers.push(k.clone()) } }
         }
     }
+    if object_rows > 0 && object_rows != rows.len() { fail .MixedRows }
     let out = std.bytes.Bytes.new()
     if headers.is_empty() {
         csv_line(mut out, ["value"])
@@ -137,4 +195,37 @@ test "csv types quoted rows and Cyrillic" {
 test "json csv quoting and headers" {
     let csv_text = json_to_csv("[{\"b\":2,\"a\":\"a,b\"},{\"c\":true,\"a\":\"тест\"}]")?
     assert csv_text == "a,b,c\n\"a,b\",2,\nтест,,true\n"
+}
+
+test "csv quoted separator and forced tsv" {
+    let v = std.json.Value.parse(csv_to_json("\"last,first,other\";age\n\"Doe,Jane,Smith\";20\n")?)?
+    assert v.at(0)?.get("last,first,other")?.as_str() == .Some("Doe,Jane,Smith")
+    assert v.at(0)?.get("age")?.as_i64() == .Some(20)
+    let t = std.json.Value.parse(csv_to_json("a\t\"b,c,d\"\n1\t2\n", true)?)?
+    assert t.at(0)?.get("b,c,d")?.as_i64() == .Some(2)
+}
+
+test "csv rejects duplicate and ragged columns" {
+    let dup: Option<str> = try csv_to_json("a,a\n1,2\n")
+    let ragged: Option<str> = try csv_to_json("a\n1,2\n")
+    let missing: Option<str> = try csv_to_json("a,b\n1\n")
+    assert dup.is_none() && ragged.is_none() && missing.is_none()
+}
+
+test "csv retains deliberate empty and embedded CRLF fields" {
+    let v = std.json.Value.parse(csv_to_json("a,b\r\n,\"x\r\ny\"\r\n,\r\n")?)?
+    assert v.len() == 2
+    assert v.at(0)?.get("b")?.as_str() == .Some("x\r\ny")
+    assert v.at(1)?.get("a")?.as_str() == .Some("")
+}
+
+test "json rejects mixed rows and recursive duplicate keys" {
+    let mixed: Option<str> = try json_to_csv("[1,{\"a\":\"b\"},null,[\"x\"]]")
+    let nested: Option<str> = try json_to_csv("[{\"a\":{\"x\":1,\"x\":2}}]")
+    assert mixed.is_none() && nested.is_none()
+}
+
+test "json BOM and exact numeric tokens" {
+    let csv_text = json_to_csv("﻿[{\"n\":123456789012345678901234567890,\"d\":0.12345678901234567890123456789}]")?
+    assert csv_text == "d,n\n0.12345678901234567890123456789,123456789012345678901234567890\n"
 }

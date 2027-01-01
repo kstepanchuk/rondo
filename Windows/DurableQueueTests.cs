@@ -80,6 +80,18 @@ namespace Rondo.Windows
             Check(l.Enqueue(new[]{wj}).Count==1&&l.Enqueue(new[]{Job(watch,output,null,"watch")}).Count==0,"watch version dedup");
             File.WriteAllText(watch,"another version",Utf8);
             Check(l.Enqueue(new[]{Job(watch,output,null,"watch")}).Count==1,"same path replacement creates new job");
+            var pending=Job(FileAt(input,"pending.csv"),output,null,"watch");
+            pending.Phase=WinJobPhase.Skipped;pending.Note="Инструмент этого правила недоступен.";
+            Check(l.Enqueue(new[]{pending}).Count==1&&l.Enqueue(new[]{Job(pending.Source,output,null,"watch")}).Count==1,"old unavailable watch job can resume");
+            Check(WinDirectoryPath.Ordinary(input)&&WinDirectoryPath.Ordinary(Path.Combine(input,"new-folder"),true)&&!WinDirectoryPath.Ordinary(a),"ordinary directory and new leaf checks");
+            string deep=output;while(deep.Length<155){deep=Path.Combine(deep,new string('d',Math.Min(30,155-deep.Length)));Directory.CreateDirectory(deep);}
+            string longName=new string('x',Math.Max(12,210-deep.Length-6))+".csv";
+            var longJob=Job(FileAt(deep,longName),deep);
+            l.Enqueue(new[]{longJob});
+            // Keep this test isolated from waiting watch fixtures.
+            foreach(var fixture in l.Snapshot().Jobs.Where(x=>x.WatchKey!=null&&!x.Terminal))l.Update(fixture.Id,x=>x.Phase=WinJobPhase.Cancelled);
+            ex=new WinQueueExecutor(l,Produce,j=>"v1");Run(ex);
+            Check(l.Get(longJob.Id).Phase==WinJobPhase.Succeeded&&File.Exists(l.Get(longJob.Id).Output),"queue preserves long ordinary filename");
             var published=l.Get(moved.Id);Check(l.Produced(published.Output,published.OutputVersion),"known queue output excluded");
             l.Dispose();l=new WinQueueLedger(journal);
             Check(l.Snapshot().Rules.Single().Baseline.ContainsKey(a),"watch baseline survived restart");

@@ -24,9 +24,11 @@ enum SelfTest {
                         do {
                             let out: [URL]
                             if ci && op.id == "ocr" {
-                                let d = Paths.out(for: file, ext: "txt", suffix: " OCR")
-                                try OCR.text(of: file).write(to: d, atomically: true, encoding: .utf8)
-                                out = [d]
+                                out = try OutputPublication.run {
+                                    let d = try Paths.out(for: file, ext: "txt", suffix: " OCR")
+                                    try OCR.text(of: file).write(to: d, atomically: true, encoding: .utf8)
+                                    return [d]
+                                }
                             } else { out = try op.perform([file]) }
                             print("ok   \(file.lastPathComponent) · \(mode) · \(op.id) → \(out.map(\.lastPathComponent))")
                         } catch {
@@ -40,8 +42,14 @@ enum SelfTest {
             for file in inputs where [.video, .audio].contains(Kind.of(file)) {
                 let video = Kind.of(file) == .video
                 let r = EditResult(start: 0.5, end: 2.0, crop: video ? CGRect(x: 10, y: 10, width: 200, height: 200) : nil)
-                let d = Paths.out(for: file, ext: video ? "mp4" : file.pathExtension, suffix: " trim")
-                do { try Editor.export(file, r, to: d, isVideo: video); print("ok   \(file.lastPathComponent) · trim → \(d.lastPathComponent)") }
+                do {
+                    let outputs = try OutputPublication.run {
+                        let d = try Paths.out(for: file, ext: video ? "mp4" : file.pathExtension, suffix: " trim")
+                        try Editor.export(file, r, to: d, isVideo: video)
+                        return [d]
+                    }
+                    print("ok   \(file.lastPathComponent) · trim → \(outputs[0].lastPathComponent)")
+                }
                 catch { failures += 1; print("FAIL \(file.lastPathComponent) · trim: \(error.localizedDescription)") }
             }
             if inputs.count > 1 {

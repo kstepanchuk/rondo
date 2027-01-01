@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 
 struct RondoError: LocalizedError {
     let message: String
@@ -111,11 +112,14 @@ enum Tools {
     /// Stops every external tool that is running; their operations end with RondoCancelled.
     static func cancelAll() {
         lock.lock(); defer { lock.unlock() }
-        for p in running { cancelled.insert(ObjectIdentifier(p)); p.terminate() }
+        for p in running { cancelled.insert(ObjectIdentifier(p)); if p.isRunning { p.terminate() } }
     }
 
+    /// Bound both memory use and wall time, including inherited pipes held
+    /// open by a child process. Never return truncated stdout to a parser.
     @discardableResult
-    static func run(_ exe: String, _ args: [String], cwd: URL? = nil) throws -> String {
+    static func run(_ exe: String, _ args: [String], cwd: URL? = nil,
+                    timeout: TimeInterval = 7200, stdoutLimit: Int = 64 * 1024 * 1024) throws -> String {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: exe)
         p.arguments = args
@@ -124,26 +128,86 @@ enum Tools {
         p.standardOutput = out
         p.standardError = err
         p.standardInput = FileHandle.nullDevice
+        let handles = [out.fileHandleForReading, err.fileHandleForReading]
+        for h in handles {
+            let fd = h.fileDescriptor
+            guard fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK) != -1 else {
+                throw RondoError("Cannot configure tool pipe")
+            }
+        }
         try p.run()
         lock.lock(); running.append(p); lock.unlock()
-        // Drain stderr on another thread so neither pipe can fill up and deadlock the child.
-        var e = Data()
-        let errDone = DispatchSemaphore(value: 0)
-        DispatchQueue.global().async { e = err.fileHandleForReading.readDataToEndOfFile(); errDone.signal() }
-        let o = out.fileHandleForReading.readDataToEndOfFile()
-        errDone.wait()
+        defer {
+            for h in handles { try? h.close() }
+            lock.lock()
+            running.removeAll { $0 === p }
+            cancelled.remove(ObjectIdentifier(p))
+            lock.unlock()
+        }
+        // Parent write ends must close, otherwise EOF depends on this process.
+        try? out.fileHandleForWriting.close()
+        try? err.fileHandleForWriting.close()
+        var stdout = Data(), stderr = Data()
+        var eof = [false, false]
+        var overflow = false
+        let clock = ProcessInfo.processInfo
+        let deadline = clock.systemUptime + max(0.1, timeout)
+        var stoppingAt: TimeInterval?
+        var exitAt: TimeInterval?
+        var stopped = false, timedOut = false
+        var buffer = [UInt8](repeating: 0, count: 32_768)
+        while true {
+            // Limit each burst so constantly noisy children cannot starve the
+            // timeout check or the other stream.
+            for i in handles.indices where !eof[i] {
+                for _ in 0..<32 {
+                    let n = buffer.withUnsafeMutableBytes { read(handles[i].fileDescriptor, $0.baseAddress, $0.count) }
+                    if n > 0 {
+                        if i == 0 {
+                            if n > stdoutLimit - stdout.count { overflow = true }
+                            else { stdout.append(contentsOf: buffer.prefix(n)) }
+                        } else {
+                            stderr.append(contentsOf: buffer.prefix(n))
+                            if stderr.count > 65_536 { stderr.removeFirst(stderr.count - 65_536) }
+                        }
+                    } else if n == 0 { eof[i] = true; break }
+                    else if errno == EINTR { continue }
+                    else { if errno != EAGAIN && errno != EWOULDBLOCK { eof[i] = true }; break }
+                }
+            }
+            lock.lock(); stopped = stopped || cancelled.contains(ObjectIdentifier(p)); lock.unlock()
+            let now = clock.systemUptime
+            let active = p.isRunning
+            if active {
+                timedOut = timedOut || now >= deadline
+                if stopped || timedOut || overflow {
+                    if stoppingAt == nil { stoppingAt = now; p.terminate() }
+                    else if let stoppingAt, now - stoppingAt >= 2 { kill(p.processIdentifier, SIGKILL) }
+                }
+                // A process in uninterruptible kernel I/O must not hold the UI
+                // forever; termination has already been requested.
+                if let stoppingAt, now - stoppingAt > 5 {
+                    throw RondoError("Tool did not stop after termination")
+                }
+            } else {
+                if exitAt == nil { exitAt = now }
+                if eof.allSatisfy({ $0 }) { break }
+                if let exitAt, now - exitAt > 2 {
+                    throw RondoError("Tool left output pipes open after exit")
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.01)
+        }
         p.waitUntilExit()
-        lock.lock()
-        running.removeAll { $0 === p }
-        let stopped = cancelled.remove(ObjectIdentifier(p)) != nil
-        lock.unlock()
         if stopped { throw RondoCancelled() }
+        if timedOut { throw RondoError("\((exe as NSString).lastPathComponent): timed out") }
+        if overflow { throw RondoError("\((exe as NSString).lastPathComponent): output limit exceeded") }
         if p.terminationStatus != 0 {
-            let msg = String(decoding: e, as: UTF8.self)
+            let msg = String(decoding: stderr, as: UTF8.self)
                 .split(separator: "\n").suffix(3).joined(separator: "\n")
             throw RondoError("\((exe as NSString).lastPathComponent): \(msg)")
         }
-        return String(decoding: o, as: UTF8.self)
+        return String(decoding: stdout, as: UTF8.self)
     }
 
     static func ffmpeg(_ args: [String]) throws {

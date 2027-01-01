@@ -31,8 +31,11 @@ private func process(_ files: [IntentFile], pick: (Kind) -> Operation?) throws -
         if let url = file.fileURL, FileManager.default.isReadableFile(atPath: url.path) {
             src = url
         } else {
-            src = work.appendingPathComponent(name)
-            try file.data.write(to: src)
+            let safe = URL(fileURLWithPath: name).lastPathComponent
+            guard !safe.isEmpty, safe != ".", safe != ".." else { throw RondoError("Invalid input filename") }
+            let candidate = URL(fileURLWithPath: safe)
+            src = Paths.unique(work, candidate.deletingPathExtension().lastPathComponent, candidate.pathExtension)
+            try file.data.write(to: src, options: [.withoutOverwriting])
         }
         guard let op = pick(Kind.of(src)) else {
             throw RondoError(L("Rondo не умеет так обработать «\(name)»", "Rondo can't do that with “\(name)”"))

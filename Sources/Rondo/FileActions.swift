@@ -113,9 +113,7 @@ enum FileActions {
 
     static func move(_ urls: [URL], to target: URL) throws -> [URL] {
         try urls.map { s in
-            let d = Paths.unique(target, s.deletingPathExtension().lastPathComponent, s.pathExtension)
-            try FileManager.default.moveItem(at: s, to: d)
-            return d
+            return try OutputPublication.moveExclusive(s, into: target, base: s.deletingPathExtension().lastPathComponent, ext: s.pathExtension, allowCrossVolume: true)
         }
     }
 

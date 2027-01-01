@@ -1,0 +1,182 @@
+name: Blood preview artifact gates
+
+# No tag trigger. Stable v* release workflow is unchanged.
+on:
+  push:
+    branches: [experimental/blood-prerelease, 'audit/**']
+  pull_request:
+    branches: [experimental/blood-prerelease, 'audit/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-preview-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos-preview:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Fetch pinned ARM64 Blood compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          stage="$RUNNER_TEMP/blood-stage"
+          archive="$RUNNER_TEMP/blood-0.0.30-macos-arm64.tar.gz"
+          mkdir -p "$stage"
+          curl --fail --location --retry 2 --silent --show-error \
+            'https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.0.30-macos-arm64.tar.gz' -o "$archive"
+          echo "302e8fa1c7cdf15822870f8c4577eb7fd1f4796f06beedba6f545f2ac55007ed  $archive" | shasum -a 256 -c -
+          tar -xf "$archive" -C "$stage"
+          blood="$(find "$stage" -type f -name blood -print)"
+          test -n "$blood" && test -x "$blood"
+          origin="$(dirname "$blood")"
+          if [ ! -f "$origin/LICENSE" ]; then origin="$(dirname "$origin")"; fi
+          test -f "$origin/LICENSE" && test -f "$origin/THIRD-PARTY-NOTICES.md" && test -f "$origin/UNICODE-LICENSE.txt"
+          dest="$HOME/.blood/toolchains/v0.0.30"
+          test ! -e "$dest"
+          mkdir -p "$(dirname "$dest")"
+          mv "$origin" "$dest"
+          if [ -x "$dest/blood" ]; then echo "$dest" >> "$GITHUB_PATH"
+          else test -x "$dest/bin/blood"; echo "$dest/bin" >> "$GITHUB_PATH"; fi
+      - name: Build app and Blood-only DMG (no vendor engines)
+        shell: bash
+        env:
+          RONDO_PUBLIC_PREVIEW: '1'
+          RONDO_TARGET_MACOS: '15.0'
+        run: |
+          set -euo pipefail
+          blood --version
+          ./scripts/build-blood-preview.sh 0.3.0-alpha.99
+          git diff --exit-code -- BloodCore/package.lock
+      - name: Verify the mounted installer and independent semantic fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=dist-blood/0.3.0-alpha.99
+          dmg="$out/Rondo-Blood-0.3.0-alpha.99.dmg"
+          (cd "$out" && shasum -a 256 -c "$(basename "$dmg").sha256")
+          hdiutil verify "$dmg"
+          mount="$RUNNER_TEMP/rondo-mounted"
+          mkdir -p "$mount"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+          trap 'hdiutil detach "$mount" -quiet || true' EXIT
+          app="$mount/Rondo Blood Preview.app"
+          test ! -e "$app/Contents/Helpers/RondoEngines"
+          test ! -e "$app/Contents/Resources/RondoEngineProvenance"
+          test -f "$app/Contents/Resources/Rondo-LICENSE.txt"
+          for f in LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt package.lock; do
+            test -s "$app/Contents/Resources/BloodNotices/$f"
+          done
+          cmp BloodCore/package.lock "$app/Contents/Resources/BloodNotices/package.lock"
+          codesign --verify --deep --strict "$app"
+          python3 scripts/audit-macos-compat.py --app "$app" --target 15.0
+          ./scripts/test-blood-preview.sh "$app"
+          ./scripts/test-durable-queue.sh "$app/Contents/MacOS/Rondo"
+          python3 scripts/qa-macos-hardening.py --binary "$app/Contents/MacOS/Rondo"
+          python3 scripts/test-blood-semantics.py --core "$app/Contents/MacOS/rondo-blood-core" --rondo "$app/Contents/MacOS/Rondo" --platform macos
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-blood-preview-ci
+          path: |
+            dist-blood/0.3.0-alpha.99/*.dmg
+            dist-blood/0.3.0-alpha.99/*.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  windows-preview:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Fetch pinned compiler and Windows build-time dependencies
+        run: |
+          $ErrorActionPreference='Stop'
+          if([Environment]::Is64BitOperatingSystem -ne $true){throw 'x64 runner required'}
+          function FetchVerified($url,$out,$sha) {
+            & curl.exe -fL --retry 2 -sS $url -o $out
+            if($LASTEXITCODE -ne 0){throw "Download failed"}
+            if((Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash -ne $sha){throw "SHA256 mismatch"}
+          }
+          $bloodZip=Join-Path $env:RUNNER_TEMP 'blood.zip'
+          FetchVerified 'https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.0.30-windows-x86_64.zip' $bloodZip 'CD2AFE5AEEB4A63D72CF7800B27BB349A99B069DDBAE7592852778DBF9FDDBEC'
+          $bloodDir=Join-Path $env:RUNNER_TEMP 'blood'
+          Expand-Archive -LiteralPath $bloodZip -DestinationPath $bloodDir
+          $blood=(Get-ChildItem -LiteralPath $bloodDir -Recurse -Filter blood.exe -File|Select-Object -First 1).FullName
+          if(!$blood){throw 'Blood executable not found'}
+          $notices=Split-Path (Split-Path $blood -Parent) -Parent
+          if(!(Test-Path -LiteralPath (Join-Path $notices 'LICENSE'))){$notices=Split-Path $blood -Parent}
+          foreach($n in 'LICENSE','THIRD-PARTY-NOTICES.md','UNICODE-LICENSE.txt'){
+            if(!(Test-Path -LiteralPath (Join-Path $notices $n))){throw "Missing Blood notice: $n"}
+          }
+          $llvmInstaller=Join-Path $env:RUNNER_TEMP 'LLVM-21.1.8-win64.exe'
+          $llvm=Join-Path $env:RUNNER_TEMP 'llvm-21.1.8'
+          FetchVerified 'https://github.com/llvm/llvm-project/releases/download/llvmorg-21.1.8/LLVM-21.1.8-win64.exe' $llvmInstaller '7A5386C26497DB1691F320121E5B113364DD0274B98E55F15F4DBC00C0450113'
+          $p=Start-Process -FilePath $llvmInstaller -ArgumentList @('/S',"/D=$llvm") -WindowStyle Hidden -Wait -PassThru
+          if($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath "$llvm\bin\LLVM-C.dll")){throw 'LLVM setup failed'}
+          "$llvm\bin" | Out-File -LiteralPath $env:GITHUB_PATH -Encoding utf8 -Append
+          $innoInstaller=Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          $inno=Join-Path $env:RUNNER_TEMP 'InnoSetup'
+          FetchVerified 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' $innoInstaller 'A549929319F9120716677C685535CA4671E4B937B5FDC87E2585F32D8EB30E8C'
+          $p=Start-Process -FilePath $innoInstaller -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS',"/DIR=$inno") -WindowStyle Hidden -Wait -PassThru
+          if($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath "$inno\ISCC.exe")){throw 'Inno setup failed'}
+          "RONDO_BLOOD_EXE=$blood" | Out-File -LiteralPath $env:GITHUB_ENV -Encoding utf8 -Append
+          "RONDO_BLOOD_NOTICES=$notices" | Out-File -LiteralPath $env:GITHUB_ENV -Encoding utf8 -Append
+          "RONDO_ISCC=$inno\ISCC.exe" | Out-File -LiteralPath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build and verify thin app (no vendor engines)
+        run: |
+          $ErrorActionPreference='Stop'
+          $out=Join-Path $env:RUNNER_TEMP 'rondo-thin-test'
+          .\Windows\build.ps1 -Thin -BloodExe $env:RONDO_BLOOD_EXE -BloodNoticesDir $env:RONDO_BLOOD_NOTICES -OutputDir $out
+          & python scripts/test-blood-semantics.py --core "$out\rondo-blood-core.exe" --rondo "$out\Rondo.exe" --platform windows
+          if($LASTEXITCODE -ne 0){throw 'Independent Blood semantic test failed'}
+          & git diff --exit-code -- BloodCore/package.lock
+          if($LASTEXITCODE -ne 0){throw 'Pinned lock changed'}
+      - name: Compile allowlisted public installer and isolated install/uninstall test
+        run: |
+          $ErrorActionPreference='Stop'
+          $out=Join-Path $env:RUNNER_TEMP 'rondo-thin-test'
+          $installerOut=Join-Path $env:RUNNER_TEMP 'rondo-installer'
+          .\Windows\installer\build-installer.ps1 -CoreExe "$out\rondo-blood-core.exe" -BloodExe $env:RONDO_BLOOD_EXE -BloodNoticesDir $env:RONDO_BLOOD_NOTICES -ISCC $env:RONDO_ISCC -OutputDir $installerOut
+          $setup=@(Get-ChildItem -LiteralPath $installerOut -Filter '*-Setup.exe' -File)
+          if($setup.Count -ne 1){throw 'Expected one installer output'}
+          $setup=$setup[0].FullName
+          $install=Join-Path $env:RUNNER_TEMP ('rondo-install-ci-'+[Guid]::NewGuid().ToString('N'))
+          $p=Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOICONS',"/DIR=$install") -WindowStyle Hidden -Wait -PassThru
+          if($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath "$install\Rondo.exe")){throw 'Installer smoke failed'}
+          if((Test-Path -LiteralPath "$install\tools") -or (Test-Path -LiteralPath "$install\vcruntime140.dll")){throw 'Vendor file in public installation'}
+          foreach($n in 'LICENSE','LICENSE-Sweetch.txt','LICENSE-Blood.txt','THIRD-PARTY-NOTICES-Blood.md','UNICODE-LICENSE.txt','package.lock','Rondo.exe.config'){
+            if(!(Test-Path -LiteralPath (Join-Path $install $n))){throw "Installer missing $n"}
+          }
+          if((Get-FileHash -LiteralPath "$install\package.lock").Hash -ne (Get-FileHash -LiteralPath 'BloodCore\package.lock').Hash){throw 'Installer lock mismatch'}
+          .\Windows\test-long-path-config.ps1 -OutputDir $install
+          $p=Start-Process -FilePath "$install\Rondo.exe" -ArgumentList '--smoke-test' -WindowStyle Hidden -Wait -PassThru
+          if($p.ExitCode -ne 0){throw 'Installed WinForms smoke failed'}
+          & python scripts/test-blood-semantics.py --core "$install\rondo-blood-core.exe" --rondo "$install\Rondo.exe" --platform windows
+          if($LASTEXITCODE -ne 0){throw 'Installed semantic gate failed'}
+          $uninstall=Get-ChildItem -LiteralPath $install -Filter 'unins*.exe' -File|Select-Object -First 1
+          if(!$uninstall){throw 'Uninstaller missing'}
+          $p=Start-Process -FilePath $uninstall.FullName -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -WindowStyle Hidden -Wait -PassThru
+          if($p.ExitCode -ne 0 -or (Test-Path -LiteralPath "$install\Rondo.exe")){throw 'Uninstaller smoke failed'}
+          $hash=(Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $(Split-Path -Leaf $setup)" | Set-Content -LiteralPath "$setup.sha256" -Encoding ASCII
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-blood-preview-ci
+          path: |
+            ${{ runner.temp }}/rondo-installer/*-Setup.exe
+            ${{ runner.temp }}/rondo-installer/*-Setup.exe.sha256
+          if-no-files-found: error
+          retention-days: 7
