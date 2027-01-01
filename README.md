@@ -4,6 +4,10 @@
 
 <h1 align="center">Rondo</h1>
 
+> [!IMPORTANT]
+> **Experimental Blood preview (source-only).** This branch adds a shared Blood conversion core, a Windows x64 port, new video formats, and durable queues. The preview targets Apple Silicon macOS 15+ and Windows 10/11 x64; Windows 11 was tested, and the feature sets are not identical. The documentation below describes the stable Mac release; the stable download and Homebrew cask are unchanged. See [preview scope](docs/BLOOD-PREVIEW.md), [Windows instructions](Windows/README.md), [macOS QA](docs/MACOS-QA.md), and [how to build locally](docs/RELEASE-CHECKLIST.md). Bundled binary installers are not attached to this source prerelease.
+
+
 <p align="center">
   <b>A radial-menu file converter for macOS.</b><br>
   Drag a file, hold <kbd>⇧</kbd> <kbd>⌃</kbd> or <kbd>⌥</kbd>, and drop it on a format.
