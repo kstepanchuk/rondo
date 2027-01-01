@@ -52,10 +52,12 @@ done
 [ -s "$T/out/photo.webp" ]
 "$R" convert --to html "$T/doc.md" --out "$T/out" >/dev/null
 [ -s "$T/out/doc.html" ]
+"$R" convert --to pdf "$T/doc.md" --out "$T/out" >/dev/null
+[ -s "$T/out/doc.pdf" ]
 "$R" convert --to mp3 "$T/video.mp4" --out "$T/out" >/dev/null
 [ -s "$T/out/video.mp3" ]
 "$R" run 7z "$T/doc.md" --out "$T/out" >/dev/null
 "$E/bin/7zz" t -bd "$T/out/doc.7z" >/dev/null
 "$R" convert --to epub "$T/portable.mobi" --out "$T/out" >/dev/null
 [ -s "$T/out/portable.epub" ]
-echo '✓ Rondo doctor, WebP/Markdown/video/7z/ebook conversions'
+echo '✓ Rondo doctor, WebP/Markdown/PDF/video/7z/ebook conversions'

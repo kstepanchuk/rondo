@@ -43,6 +43,8 @@ A build intended for older macOS needs corresponding compatible engines.
 
 Portable Rondo chooses its bundled engine paths before all host paths, and
 never silently substitutes a host executable for a missing managed tool.
+The portable build selects its bundled LibreOffice in Auto mode; an explicit
+Office selection still prefers available Office/Keynote apps.
 An intentionally incomplete development bundle requires explicit
 `--allow-missing-apps`; the full smoke test rejects it. A normal app without
 an engine manifest keeps using installed tools as before.

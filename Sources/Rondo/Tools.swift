@@ -87,6 +87,9 @@ enum Tools {
     /// or Auto/Office with no Office app for the job. False if LibreOffice is missing.
     static func useLibreOffice(insteadOf nativeAvailable: Bool) -> Bool {
         guard libreOffice != nil else { return false }
+        // Auto prioritizes the self-contained document engine in the portable
+        // pre-release. An explicit Office choice still honors native automation.
+        if bundledEngines != nil { return Prefs.shared.docEngine != .office || !nativeAvailable }
         return Prefs.shared.docEngine == .libreOffice || !nativeAvailable
     }
 
