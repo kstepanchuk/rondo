@@ -15,6 +15,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     static func main() {
         let args = CommandLine.arguments
         if CLI.isInvocation(args) { CLI.run(args) }
+        if let i=args.firstIndex(of:"--qa-arena"), i+2<args.count, let port=Int(args[i+2]) {
+            do {
+                print("PASS mock Arena deck: \(try Arena.testDeck(from:URL(fileURLWithPath:args[i+1]),mockPort:port))")
+                exit(0)
+            } catch { print("FAIL Arena mock: \(error.localizedDescription)"); exit(1) }
+        }
+        if let i=args.firstIndex(of:"--qa-phone"), i+1<args.count {
+            setenv("RONDO_PRINT_SHARE_URL","1",1)
+            do { try PhoneShare.startLoopbackTest(URL(fileURLWithPath:args[i+1])) }
+            catch { print("FAIL phone fixture: \(error.localizedDescription)"); exit(1) }
+            RunLoop.main.run(until:Date().addingTimeInterval(15))
+            PhoneShare.stopLoopbackTest(); exit(0)
+        }
+        if args.contains("--qa-catalog") {
+            _ = NSApplication.shared
+            do { try MacQA.catalog(); exit(0) }
+            catch { print("FAIL QA: \(error.localizedDescription)"); exit(1) }
+        }
+        if let i=args.firstIndex(of:"--qa-core"), i+2<args.count {
+            _ = NSApplication.shared
+            do { try MacQA.core(args[i+1],root:URL(fileURLWithPath:args[i+2],isDirectory:true)); exit(0) }
+            catch { print("FAIL QA: \(error.localizedDescription)"); exit(1) }
+        }
         if let i = args.firstIndex(of: "--queue-crash-test"), i + 2 < args.count {
             do { try QueueTests.crashFixture(URL(fileURLWithPath: args[i + 1], isDirectory: true), point: args[i + 2]); exit(0) }
             catch { print("FAIL queue crash: \(error.localizedDescription)"); exit(1) }

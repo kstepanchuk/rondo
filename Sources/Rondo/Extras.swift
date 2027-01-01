@@ -15,6 +15,13 @@ enum Extras {
     // MARK: QR / barcodes
 
     static func barcodes(in url: URL) throws -> [String] {
+        let found = try readBarcodes(in: url)
+        copyToClipboard(found.joined(separator: "\n"))
+        return found
+    }
+
+    /// Pure recognition, separately testable without replacing the clipboard.
+    static func readBarcodes(in url: URL) throws -> [String] {
         var images: [CGImage] = []
         if url.pathExtension.lowercased() == "pdf" {
             let doc = try PDF.open(url)
@@ -31,7 +38,6 @@ enum Extras {
             found += (req.results ?? []).compactMap(\.payloadStringValue)
         }
         guard !found.isEmpty else { throw RondoError(L("QR-коды не найдены", "No QR codes found")) }
-        copyToClipboard(found.joined(separator: "\n"))
         return found
     }
 

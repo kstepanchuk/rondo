@@ -36,11 +36,23 @@ final class PhoneShare {
 
     private init(files: [URL]) { self.files = files }
 
+    /// Fixture server is loopback-only, no QR window or network exposure.
+    static func startLoopbackTest(_ file: URL) throws {
+        let share = PhoneShare(files:[file])
+        try share.listen(ip:"127.0.0.1",loopbackOnly:true)
+        active.append(share)
+    }
+    static func stopLoopbackTest() {
+        for share in active { share.listener?.cancel() }
+        active.removeAll()
+    }
+
     // MARK: Server
 
-    private func listen(ip: String) throws {
+    private func listen(ip: String, loopbackOnly: Bool = false) throws {
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
+        if loopbackOnly { params.requiredLocalEndpoint = .hostPort(host:"127.0.0.1",port:.any) }
         let listener = try NWListener(using: params, on: .any)
         listener.newConnectionHandler = { [weak self] c in self?.serve(c) }
         listener.stateUpdateHandler = { [weak self] state in
@@ -48,9 +60,10 @@ final class PhoneShare {
             if case .ready = state, let port = listener.port?.rawValue {
                 let url = "http://\(ip):\(port)/\(self.token)/"
                 if ProcessInfo.processInfo.environment["RONDO_PRINT_SHARE_URL"] != nil { print(url); fflush(stdout) }
-                DispatchQueue.main.async { self.showWindow(url: url) }
+                if !loopbackOnly { DispatchQueue.main.async { self.showWindow(url: url) } }
             }
             if case .failed(let e) = state {
+                if loopbackOnly { print("FAIL phone fixture: \(e)"); fflush(stdout); return }
                 DispatchQueue.main.async {
                     Toast.show(L("Не удалось открыть раздачу", "Couldn't start sharing"), sub: e.localizedDescription, error: true)
                     self.stop()
@@ -90,7 +103,7 @@ final class PhoneShare {
             return reply(c, 404, "text/plain", Data("Not found".utf8))
         }
         let name = url.lastPathComponent
-        let ascii = name.unicodeScalars.map { $0.isASCII && $0 != "\"" ? String($0) : "_" }.joined()
+        let ascii = name.unicodeScalars.map { (32...126).contains($0.value) && $0 != "\"" && $0 != "\\" ? String($0) : "_" }.joined()
         let encoded = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ascii
         let head = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: \(size)\r\n" +
             "Content-Disposition: attachment; filename=\"\(ascii)\"; filename*=UTF-8''\(encoded)\r\nConnection: close\r\n\r\n"

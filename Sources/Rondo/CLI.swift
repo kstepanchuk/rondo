@@ -189,8 +189,7 @@ enum CLI {
     private static func runOp(_ args: [String]) throws {
         guard let id = args.first else { throw RondoError("missing operation id\n\n" + usage) }
         let (_, files) = try parse(Array(args.dropFirst()))
-        let kinds = files.map(Kind.of)
-        let op = Mode.allCases.lazy.flatMap { Catalog.operations(kinds: kinds, mode: $0) }.first { $0.id == id }
+        let op = Mode.allCases.lazy.flatMap { Catalog.operations(files: files, mode: $0) }.first { $0.id == id }
         guard let op else { throw RondoError("operation “\(id)” isn't available for these files (see: rondo list)") }
         guard !op.interactive else { throw RondoError("“\(id)” opens an editor; use it from the wheel") }
         if perform(op, files) > 0 { throw RondoError("failed") }
@@ -212,9 +211,8 @@ enum CLI {
 
     private static func list(_ args: [String]) throws {
         let (_, files) = try parse(args)
-        let kinds = files.map(Kind.of)
         for mode in Mode.allCases {
-            let ops = Catalog.operations(kinds: kinds, mode: mode).filter { !$0.interactive }
+            let ops = Catalog.operations(files: files, mode: mode).filter { !$0.interactive }
             guard !ops.isEmpty else { continue }
             print("\(mode.title):")
             for op in ops { print("  \(op.id.padding(toLength: 16, withPad: " ", startingAt: 0)) \(op.title)") }

@@ -41,12 +41,36 @@ enum TextEncoding {
         return (best.0, best.1)
     }
 
+    /// Refuse binary containers instead of emitting a corrupted "UTF-8.docx".
+    /// UTF-16 BOMs are valid text; otherwise NUL/typical binary signatures
+    /// indicate a file that cannot be safely re-encoded as plain text.
+    static func supportsPlainText(_ url: URL) -> Bool {
+        let extensions: Set<String> = ["txt", "html", "htm", "md", "markdown", "csv", "tsv", "srt", "vtt",
+            "json", "jsonl", "yaml", "yml", "log", "ini", "cfg", "conf", "nfo", "xml", "lrc", "cue",
+            "m3u", "sub", "ass", "ssa", "tex", "bat", "sh"]
+        return extensions.contains(url.pathExtension.lowercased())
+    }
+
+    static func requirePlainText(_ url: URL) throws {
+        let error = RondoError(L("В UTF-8 можно переводить только текстовые файлы, не документы-контейнеры",
+                                 "UTF-8 conversion accepts text files, not binary document containers"))
+        guard supportsPlainText(url) else { throw error }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let prefix = try handle.read(upToCount: 65_536) ?? Data()
+        if prefix.starts(with: [0xFF, 0xFE]) || prefix.starts(with: [0xFE, 0xFF]) { return }
+        let binary: [[UInt8]] = [[0x50, 0x4B, 0x03, 0x04], [0xD0, 0xCF, 0x11, 0xE0],
+            [0x25, 0x50, 0x44, 0x46], [0x89, 0x50, 0x4E, 0x47], [0xFF, 0xD8, 0xFF]]
+        if binary.contains(where: { prefix.starts(with: $0) }) || prefix.contains(0) { throw error }
+    }
+
     static func isUTF8(_ url: URL) -> Bool {
         guard let data = try? Data(contentsOf: url) else { return false }
         return !data.starts(with: [0xFF, 0xFE]) && !data.starts(with: [0xFE, 0xFF]) && String(data: data, encoding: .utf8) != nil
     }
 
     static func toUTF8(_ src: URL, to dest: URL) throws -> String {
+        try requirePlainText(src)
         let data = try Data(contentsOf: src)
         guard data.count < 200_000_000 else { throw RondoError(L("Файл слишком большой", "File too large")) }
         let (text, name) = try decode(data)

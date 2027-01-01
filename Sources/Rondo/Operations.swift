@@ -117,6 +117,14 @@ enum Catalog {
         return all
     }
 
+    /// When concrete files are known, hide content-specific operations that
+    /// cannot safely apply to that selection (e.g. UTF-8 on OOXML containers).
+    static func operations(files: [URL], mode: Mode) -> [Operation] {
+        operations(kinds: files.map(Kind.of), mode: mode).filter {
+            $0.id != "utf8" || files.allSatisfy(TextEncoding.supportsPlainText)
+        }
+    }
+
     static func layoutKey(_ kind: Kind, _ mode: Mode) -> String { "\(kind).\(mode)" }
 
     /// Which mode an operation belongs to for these kinds (for usage counting).
@@ -710,14 +718,16 @@ enum Catalog {
 
     private static let toUTF8 = Operation(id: "utf8", title: L("В UTF-8", "To UTF-8"), symbol: "character.textbox", durable: true) { urls in
         // A file that is already UTF-8 isn't an error: nothing to do, say so.
-        try urls.compactMap { s in
+        let notify = !CLI.isInvocation(CommandLine.arguments) && !CommandLine.arguments.contains("--self-test")
+        return try urls.compactMap { s in
+            try TextEncoding.requirePlainText(s)
             if TextEncoding.isUTF8(s) {
-                DispatchQueue.main.async { Toast.show("UTF-8", sub: L("«\(s.lastPathComponent)» уже в UTF-8", "“\(s.lastPathComponent)” is already UTF-8")) }
+                if notify { DispatchQueue.main.async { Toast.show("UTF-8", sub: L("«\(s.lastPathComponent)» уже в UTF-8", "“\(s.lastPathComponent)” is already UTF-8")) } }
                 return nil
             }
             let d = Paths.out(for: s, ext: s.pathExtension, suffix: " (UTF-8)")
             let from = try TextEncoding.toUTF8(s, to: d)
-            DispatchQueue.main.async { Toast.show("UTF-8", sub: L("Было: \(from)", "Was: \(from)")) }
+            if notify { DispatchQueue.main.async { Toast.show("UTF-8", sub: L("Было: \(from)", "Was: \(from)")) } }
             return d
         }
     }
@@ -828,15 +838,7 @@ enum Catalog {
     private static let unpack = Operation(id: "unpack", title: L("Распаковать", "Extract"), symbol: "shippingbox") { urls in
         try urls.map { s in
             let dir = Paths.unique(Paths.dir(for: s), s.deletingPathExtension().lastPathComponent, nil)
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let ext = s.pathExtension.lowercased()
-            if ext == "zip" {
-                try Tools.run("/usr/bin/ditto", ["-x", "-k", s.path, dir.path])
-            } else if ext == "7z", let sz = Tools.sevenZip {
-                try Tools.run(sz, ["x", "-bd", "-o" + dir.path, s.path])
-            } else {
-                try Tools.run("/usr/bin/bsdtar", ["-xf", s.path, "-C", dir.path])
-            }
+            try ArchiveSafety.extract(s, to: dir)
             return dir
         }
     }

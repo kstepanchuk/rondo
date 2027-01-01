@@ -108,7 +108,11 @@ enum FileActions {
         }
         guard let target else { return [] }
         lastMoveFolder = target
-        return try urls.map { s in
+        return try move(urls, to: target)
+    }
+
+    static func move(_ urls: [URL], to target: URL) throws -> [URL] {
+        try urls.map { s in
             let d = Paths.unique(target, s.deletingPathExtension().lastPathComponent, s.pathExtension)
             try FileManager.default.moveItem(at: s, to: d)
             return d

@@ -239,6 +239,10 @@ enum PDF {
 enum OCR {
     static func recognize(_ image: CGImage) throws -> String {
         let req = VNRecognizeTextRequest()
+        // Revision 3 supports Russian/English and works with current Vision on
+        // macOS 27 as well as macOS 13+. The latest implicit revision can fail
+        // with CRImageReaderError or hang on the same valid image.
+        req.revision = VNRecognizeTextRequestRevision3
         req.recognitionLevel = .accurate
         req.usesLanguageCorrection = true
         req.recognitionLanguages = ["ru-RU", "en-US"]

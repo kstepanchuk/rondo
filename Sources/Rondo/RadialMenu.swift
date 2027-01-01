@@ -110,7 +110,7 @@ final class RadialController {
         self.kinds = kinds
         view.interactive = interactive
         view.palette = .current
-        setMode(mode)
+        setMode(mode, force: true)
         let m = NSEvent.mouseLocation
         // The wheel's centre sits under the cursor; the card hangs below it.
         let h = size + cardHeight
@@ -151,30 +151,37 @@ final class RadialController {
     /// The mode of the modifier last seen held, so holding ⇧ doesn't undo a scroll switch.
     private var lastModifierMode: Mode?
 
-    private var more: Operation { Operation(id: Self.moreID, title: L("Ещё", "More"), symbol: "chevron.right.circle") { _ in [] } }
-    private var back: Operation { Operation(id: Self.backID, title: L("Назад", "Back"), symbol: "chevron.left.circle") { _ in [] } }
-
-    /// ≤ 9 operations fit on one ring; otherwise 7 + "More", then "Back" + the rest.
-    private func pageOps(_ n: Int) -> [Operation] {
-        guard allOps.count > 9 else { return allOps }
-        return n == 0 ? Array(allOps.prefix(7)) + [more] : [back] + Array(allOps.dropFirst(7).prefix(10))
+    /// Pages have at most nine sectors, including Back/More. No operation can
+    /// disappear merely because a codec, preset or shortcut added more entries.
+    static func pages(for ops: [Operation]) -> [[Operation]] {
+        if ops.count <= 9 { return [ops] }
+        let more = Operation(id: moreID, title: L("Ещё", "More"), symbol: "chevron.right.circle") { _ in [] }
+        let back = Operation(id: backID, title: L("Назад", "Back"), symbol: "chevron.left.circle") { _ in [] }
+        return stride(from: 0, to: ops.count, by: 7).map { start in
+            var page = Array(ops[start..<min(start + 7, ops.count)])
+            if start > 0 { page.insert(back, at: 0) }
+            if start + 7 < ops.count { page.append(more) }
+            return page
+        }
     }
 
-    func setMode(_ mode: Mode) {
-        guard view.mode != mode || view.operations.isEmpty else { return }
+    func setMode(_ mode: Mode, force: Bool = false) {
+        guard force || view.mode != mode || view.operations.isEmpty else { return }
         view.mode = mode
-        allOps = Catalog.operations(kinds: kinds, mode: mode)
+        allOps = !view.files.isEmpty && view.files.count == kinds.count ?
+            Catalog.operations(files: view.files, mode: mode) : Catalog.operations(kinds: kinds, mode: mode)
         showPage(0)
     }
 
     private func showPage(_ n: Int) {
-        page = n
-        view.operations = pageOps(n)
+        let pages = Self.pages(for: allOps)
+        page = max(0, min(n, pages.count - 1))
+        view.operations = pages[page]
         view.hovered = nil
         if isVisible { view.animateIn(fast: true) } else { view.needsDisplay = true }
     }
 
-    func flipPage() { showPage(page == 0 ? 1 : 0) }
+    func navigatePage(_ id: String) { showPage(page + (id == Self.moreID ? 1 : -1)) }
 
     /// Called with the currently held modifier's mode; switches only when it changes.
     func modifierMode(_ mode: Mode?) {
@@ -204,7 +211,7 @@ final class RadialController {
 
     /// Called by the view when a sector is chosen.
     func choose(_ op: Operation, pasteboard: NSPasteboard?) {
-        if op.id == Self.moreID || op.id == Self.backID { return flipPage() }
+        if op.id == Self.moreID || op.id == Self.backID { return navigatePage(op.id) }
         let clicked = files
         let at = NSPoint(x: panel.frame.midX, y: panel.frame.midY)
         hide()
@@ -308,6 +315,8 @@ final class RadialView: NSView {
 
     private var step: CGFloat { 360 / CGFloat(max(operations.count, 1)) }
 
+    func qaSectorIndex(at p: CGPoint) -> Int? { index(at: p) }
+
     private func index(at p: CGPoint) -> Int? {
         let dx = p.x - center.x, dy = p.y - center.y
         let r = hypot(dx, dy)
@@ -329,7 +338,8 @@ final class RadialView: NSView {
         dwell?.cancel()
         if let i, i < operations.count,
            [RadialController.moreID, RadialController.backID].contains(operations[i].id) {
-            let work = DispatchWorkItem { RadialController.shared.flipPage() }
+            let id = operations[i].id
+            let work = DispatchWorkItem { RadialController.shared.navigatePage(id) }
             dwell = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
         }

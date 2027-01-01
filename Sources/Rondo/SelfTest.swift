@@ -17,12 +17,17 @@ enum SelfTest {
             let inputs = files.filter { !$0.hasDirectoryPath }.sorted { $0.path < $1.path }
             for file in inputs {
                 for mode in Mode.allCases {
-                    for op in Catalog.operations(kinds: [Kind.of(file)], mode: mode) {
+                    for op in Catalog.operations(files: [file], mode: mode) {
                         if skip.contains(op.id) || op.id.hasPrefix("sc-") { continue }
                         if officeIDs(op.id) && !office { continue }
                         if op.id == "explode" && Kind.of(file) == .presentation && !office { continue }
                         do {
-                            let out = try op.perform([file])
+                            let out: [URL]
+                            if ci && op.id == "ocr" {
+                                let d = Paths.out(for: file, ext: "txt", suffix: " OCR")
+                                try OCR.text(of: file).write(to: d, atomically: true, encoding: .utf8)
+                                out = [d]
+                            } else { out = try op.perform([file]) }
                             print("ok   \(file.lastPathComponent) · \(mode) · \(op.id) → \(out.map(\.lastPathComponent))")
                         } catch {
                             failures += 1

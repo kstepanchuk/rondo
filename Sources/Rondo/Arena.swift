@@ -9,7 +9,16 @@ enum Arena {
         get { UserDefaults.standard.object(forKey: "arena.port") as? Int ?? 8080 }
         set { UserDefaults.standard.set(newValue, forKey: "arena.port") }
     }
-    private static var base: String { "http://127.0.0.1:\(port)/api/v1" }
+    private static var testPort: Int?
+    private static var base: String { "http://127.0.0.1:\(testPort ?? port)/api/v1" }
+
+    /// The caller supplies an ephemeral local mock server, never the saved Arena URL.
+    static func testDeck(from folder: URL, mockPort: Int) throws -> Int64 {
+        guard (1024...65535).contains(mockPort) else { throw RondoError("Invalid fixture port") }
+        testPort = mockPort
+        defer { testPort = nil }
+        return try addDeck(from: folder)
+    }
 
     // MARK: HTTP
 
