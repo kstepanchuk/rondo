@@ -46,10 +46,10 @@ Choose the **Blood preview** prerelease in [GitHub Releases](https://github.com/
 
 | Platform | Installer | Requirements |
 |---|---|---|
-| macOS | `Rondo-Blood-*.dmg` | macOS 15+, Apple Silicon |
-| Windows | `Rondo-Blood-*-setup-x64.exe` | Windows 10/11 x64, .NET Framework 4.5+ and Microsoft [Visual C++ x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) if missing |
+| macOS | [Rondo-Blood-0.3.0-alpha.5.dmg](https://github.com/kstepanchuk/rondo/releases/download/blood-preview-0.3.0-alpha.5/Rondo-Blood-0.3.0-alpha.5.dmg) | macOS 15+, Apple Silicon |
+| Windows | [Rondo-Blood-0.1.6-preview-win-x64-Setup.exe](https://github.com/kstepanchuk/rondo/releases/download/blood-preview-0.3.0-alpha.5/Rondo-Blood-0.1.6-preview-win-x64-Setup.exe) | Windows 10/11 x64, .NET Framework 4.5+ and Microsoft [Visual C++ x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) if missing |
 
-Use the installer when it is available in the prerelease's assets. If an asset is not published yet, [build locally from source](#build-from-source). Verify the accompanying SHA-256 checksum first. On macOS, mount the DMG and drag **Rondo Blood Preview** into Applications. On Windows, run the matching setup and follow its instructions. Preview binaries may be ad-hoc signed or unsigned; macOS notarization and Windows signing are not implied. Only proceed with the exact artifact from the project's release that you intended to install.
+Both installers are attached to the [alpha.5 prerelease](https://github.com/kstepanchuk/rondo/releases/tag/blood-preview-0.3.0-alpha.5); alternatively, [build locally from source](#build-from-source). Verify the accompanying SHA-256 checksum first. On macOS, mount the DMG and drag **Rondo Blood Preview** into Applications. On Windows, run the matching setup and follow its instructions. Preview binaries may be ad-hoc signed or unsigned; macOS notarization and Windows signing are not implied. Only proceed with the exact artifact from the project's release that you intended to install.
 
 Close the previous Rondo process before launching the preview. It lives in the menu bar or Windows notification area and has its own global modifier gesture. Keep only one running version at a time.
 
@@ -68,7 +68,7 @@ The public preview installer contains the Rondo application and the compiled Blo
 | WebP / calibre (macOS) | WebP encoding and additional e-book formats |
 | Poppler / qpdf (Windows) | PDF text, rendering, splitting, merging and page tools |
 
-On macOS, installed engines are discoverable by Rondo; for example, Homebrew can install `ffmpeg`, `pandoc`, `sevenzip` and `webp`, and LibreOffice/calibre have their own official installers. On Windows, use the application's engine setup when present or the verified app-local tool layout described in [Windows build instructions](Windows/README.md). Restart Rondo after changing engines. Full portable bundles built locally for development are not public release assets; see [the redistribution gate](docs/RELEASE-CHECKLIST.md).
+On macOS, installed engines are discoverable by Rondo; for example, Homebrew can install `ffmpeg`, `pandoc`, `sevenzip` and `webp`, and LibreOffice/calibre have their own official installers. For HAP/HDR on Mac, install the optional `ffmpeg-full` Homebrew formula if available for your OS. On Windows, open **Engine and setup guide** from the Start menu or tray. It explains the optional pinned package downloader and manual setup; see [Windows build instructions](Windows/README.md). Restart Rondo after changing engines. Full portable bundles built locally for development are not public release assets; see [the redistribution gate](docs/RELEASE-CHECKLIST.md).
 
 ## How it works
 

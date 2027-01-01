@@ -46,10 +46,10 @@
 
 | Платформа | Установщик | Требования |
 |---|---|---|
-| macOS | `Rondo-Blood-*.dmg` | macOS 15+, Apple Silicon |
-| Windows | `Rondo-Blood-*-setup-x64.exe` | Windows 10/11 x64, .NET Framework 4.5+ и [Microsoft Visual C++ x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist), если его нет |
+| macOS | [Rondo-Blood-0.3.0-alpha.5.dmg](https://github.com/kstepanchuk/rondo/releases/download/blood-preview-0.3.0-alpha.5/Rondo-Blood-0.3.0-alpha.5.dmg) | macOS 15+, Apple Silicon |
+| Windows | [Rondo-Blood-0.1.6-preview-win-x64-Setup.exe](https://github.com/kstepanchuk/rondo/releases/download/blood-preview-0.3.0-alpha.5/Rondo-Blood-0.1.6-preview-win-x64-Setup.exe) | Windows 10/11 x64, .NET Framework 4.5+ и [Microsoft Visual C++ x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist), если его нет |
 
-Скачайте установщик, когда он появится среди файлов пререлиза. Если готового файла пока нет, можно [собрать приложение из исходников](#сборка-из-исходников). Перед запуском сверьте SHA-256. На macOS откройте DMG и перенесите **Rondo Blood Preview** в «Программы». На Windows запустите соответствующий setup и следуйте инструкциям. Превью может быть подписано ad-hoc или не иметь цифровой подписи. Нотаризация macOS и подпись Windows не гарантируются; используйте только проверенный файл из нужного релиза проекта.
+Оба установщика доступны в [пререлизе alpha.5](https://github.com/kstepanchuk/rondo/releases/tag/blood-preview-0.3.0-alpha.5). Также можно [собрать приложение из исходников](#сборка-из-исходников). Перед запуском сверьте SHA-256. На macOS откройте DMG и перенесите **Rondo Blood Preview** в «Программы». На Windows запустите соответствующий setup и следуйте инструкциям. Превью может быть подписано ad-hoc или не иметь цифровой подписи. Нотаризация macOS и подпись Windows не гарантируются; используйте только проверенный файл из нужного релиза проекта.
 
 Перед запуском превью завершите предыдущую версию Rondo через строку меню или трей. Не держите две версии одновременно: они могут перехватывать одни и те же жесты.
 
@@ -68,7 +68,7 @@
 | WebP / calibre (macOS) | Кодирование WebP и дополнительные форматы электронных книг |
 | Poppler / qpdf (Windows) | Текст и изображения из PDF, разделение, объединение, операции со страницами |
 
-На macOS Rondo находит установленные инструменты. Например, через Homebrew можно установить `ffmpeg`, `pandoc`, `sevenzip` и `webp`; LibreOffice и calibre имеют официальные установщики. На Windows воспользуйтесь установкой движков в приложении, когда она доступна, либо подготовьте проверенные локальные инструменты по [инструкции Windows](Windows/README.md). После установки перезапустите Rondo. Полные переносимые сборки для локальной разработки не являются публичными релизами: [условия распространения](docs/RELEASE-CHECKLIST.md).
+На macOS Rondo находит установленные инструменты. Например, через Homebrew можно установить `ffmpeg`, `pandoc`, `sevenzip` и `webp`; LibreOffice и calibre имеют официальные установщики. Для HAP/HDR на Mac можно установить `ffmpeg-full` через Homebrew, если формула поддерживает вашу ОС. На Windows откройте «Инструкция и дополнительные движки» в меню «Пуск» или трее: там описана загрузка закреплённых пакетов и ручное подключение. Подробнее — [инструкция Windows](Windows/README.md). После установки перезапустите Rondo. Полные переносимые сборки для локальной разработки не являются публичными релизами: [условия распространения](docs/RELEASE-CHECKLIST.md).
 
 ## Как пользоваться
 
@@ -140,4 +140,4 @@
 
 ## Благодарности и лицензия
 
-Вдохновлено проектами [Sweetch](https://github.com/krllmrzv/Sweetch) (@mmmorozov), [Filee](https://github.com/KnifeLemon/Filee) и [Tangerine](https://tangerineformac.com). В Windows используется адаптация геометрии секторов из Sweetch с сохранением [авторства и лицензии](Windows/THIRD-PARTY-NOTICES.md). Rondo распространяется по [MIT](LICENSE); [ядро Blood](docs/BLOOD-PREVIEW.md) закреплено на 0.0.30, внешние движки сохраняют собственные лицензии. Участие в разработке: [CONTRIBUTING.md](CONTRIBUTING.md).
+Вдохновлено проектами [Sweetch](https://github.com/krllmrzv/Sweetch) (@mmmorozov), [Filee](https://github.com/KnifeLemon/Filee) и [Tangerine](https://tangerineformac.com). В Windows используется адаптация геометрии секторов из Sweetch с сохранением [авторства и лицензии](Windows/THIRD-PARTY-NOTICES.md). Установщик Windows создан на [Inno Setup](https://jrsoftware.org/isinfo.php), лицензия включена. Rondo распространяется по [MIT](LICENSE); [ядро Blood](docs/BLOOD-PREVIEW.md) закреплено на 0.0.30, внешние движки сохраняют собственные лицензии. Участие в разработке: [CONTRIBUTING.md](CONTRIBUTING.md).
