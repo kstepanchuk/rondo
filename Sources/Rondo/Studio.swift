@@ -16,6 +16,8 @@ enum Studio {
     static func doctor() -> String {
         let rows: [(String, Bool, String)] = [
             ("ffmpeg", Tools.ffmpeg != nil, "brew install ffmpeg"),
+            ("HAP video", MediaExtras.hapAvailable, "optional FFmpeg HAP encoder"),
+            ("HDR → SDR", MediaExtras.hdrAvailable, "optional FFmpeg zscale/tonemap filters"),
             ("pandoc", Tools.pandoc != nil, "brew install pandoc"),
             ("cwebp", Tools.cwebp != nil, "brew install webp"),
             ("7-Zip", Tools.sevenZip != nil, "brew install sevenzip"),

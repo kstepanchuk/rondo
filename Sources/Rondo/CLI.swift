@@ -7,7 +7,7 @@ import AppKit
 ///   rondo run img-half photo.png        run any operation by id
 ///   rondo formats                       what each file kind can become
 enum CLI {
-    static let commands: Set<String> = ["doctor", "studio-test", "convert", "list", "run", "formats", "info", "pages", "watermark", "tags", "icon", "help", "--help", "-h", "--version"]
+    static let commands: Set<String> = ["doctor", "studio-test", "media-import", "convert", "list", "run", "formats", "info", "pages", "watermark", "tags", "icon", "help", "--help", "-h", "--version"]
 
     static func isInvocation(_ args: [String]) -> Bool {
         args.count > 1 && commands.contains(args[1])
@@ -24,6 +24,19 @@ enum CLI {
             do {
                 switch command {
                 case "convert": try convert(rest)
+                case "media-import":
+                    var a = rest
+                    var fps: Double?
+                    if let i = a.firstIndex(of: "--fps") {
+                        guard i + 1 < a.count, let n = Double(a[i + 1]) else { throw RondoError("invalid --fps") }
+                        fps = n; a.removeSubrange(i...i+1)
+                    }
+                    let (_, files) = try parse(a)
+                    for f in files {
+                        let d = Paths.out(for: f, ext: "mp4", suffix: " video")
+                        try MediaExtras.importVideo(f, to: d, fps: fps)
+                        print("✓ \(f.lastPathComponent) → \(d.path)")
+                    }
                 case "list": try list(rest)
                 case "run": try runOp(rest)
                 case "formats": formats()
@@ -111,6 +124,7 @@ enum CLI {
     static let usage = """
         Usage:
           rondo convert --to <format> [--out <dir>] <files…>   e.g. rondo convert --to jpg *.heic
+          rondo media-import [--fps <1–240>] [--out <dir>] <DAV/raw-video…>
           rondo list <files…>                                  operations for these files
           rondo run <operation-id> [--out <dir>] <files…>      e.g. rondo run img-half photo.png
           rondo formats                                        conversions per file kind
@@ -148,6 +162,10 @@ enum CLI {
         let target = format.lowercased().replacingOccurrences(of: ".", with: "")
         let aliases = ["jpeg": "jpg", "tif": "tiff", "markdown": "md"]
         let want = aliases[target] ?? target
+        if ["hap", "hap-alpha", "hap-q", "hapalpha", "hapq"].contains(want) {
+            let id = want == "hapalpha" ? "hap-alpha" : want == "hapq" ? "hap-q" : want
+            return Catalog.operations(kinds: [kind], mode: .convert).first { $0.id == id }
+        }
         return Catalog.operations(kinds: [kind], mode: .convert).first { op in
             let first = op.title.lowercased().split(separator: " ").first.map(String.init) ?? ""
             let normalized = aliases[first] ?? first

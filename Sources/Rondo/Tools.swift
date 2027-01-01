@@ -23,7 +23,7 @@ enum Tools {
         }
     }
 
-    private static let managedNames: Set<String> = ["ffmpeg", "ffprobe", "pandoc", "7zz", "7z", "cwebp", "ebook-convert", "soffice"]
+    private static let managedNames: Set<String> = ["ffmpeg", "ffmpeg-media", "ffprobe", "pandoc", "7zz", "7z", "cwebp", "ebook-convert", "soffice"]
     private static func bundledExecutable(_ name: String, in root: URL) -> String? {
         let path: String
         switch name {

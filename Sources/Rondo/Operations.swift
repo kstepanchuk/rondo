@@ -33,6 +33,7 @@ enum Kind: Hashable {
         case "pdf": return .pdf
         case "md", "markdown": return .markdown
         case "weba", "opus", "oga": return .audio
+        case "dav", "h264", "264", "avc", "h265", "265", "hevc": return .video
         case "livp": return .image
         case "mobi", "azw", "azw3", "fb2": return .ebook
         case "docx", "doc", "rtf", "odt", "txt", "html", "htm", "epub", "pages", "rtfd", "webarchive": return .document
@@ -85,6 +86,9 @@ enum Catalog {
             if mode != .actions, unique.allSatisfy({ $0 == .pdf || $0 == .image || $0 == .raw }) { batch.append(mergePDF) }
             if mode == .tools, unique.allSatisfy({ $0 == .image || $0 == .raw }) { batch.append(collage) }
             if mode == .tools, Tools.ffmpeg != nil, unique == [.video] || unique == [.audio] { batch.append(join) }
+            if mode == .tools, count == 2, Set(kinds) == [.image, .audio], Tools.ffmpeg != nil {
+                batch.append(pictureAudio)
+            }
             if mode == .actions { batch.append(zipAll) }
         }
 
@@ -159,14 +163,17 @@ enum Catalog {
         case .video:
             guard ff else { return [] }
             return Presets.ops(.video) + [
-                media("MP4", "mp4", ["-c:v", "libx264", "-preset", "medium", "-crf", Settings.videoCRF, "-pix_fmt", "yuv420p",
-                                     "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"]),
+                single("ff-mp4", "MP4", "film", ext: "mp4") { src, dst in
+                    if MediaExtras.cameraInput(src) { try MediaExtras.importVideo(src, to: dst) }
+                    else { try Tools.ffmpeg(["-i", src.path, "-c:v", "libx264", "-preset", "medium", "-crf", Settings.videoCRF,
+                                             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", dst.path]) }
+                },
                 media("MOV", "mov", ["-c:v", "libx264", "-crf", Settings.videoCRF, "-pix_fmt", "yuv420p", "-c:a", "aac"]),
                 media("WebM", "webm", ["-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-c:a", "libopus"]),
                 media("GIF", "gif", ["-vf", "fps=12,scale='min(720,iw)':-2:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse",
                                      "-loop", "0"], symbol: "photo.stack"),
                 media("MP3", "mp3", ["-vn", "-c:a", "libmp3lame", "-q:a", "2"], symbol: "music.note"),
-            ]
+            ] + hapOperations
         case .audio:
             guard ff else { return [] }
             return Presets.ops(.audio) + [
@@ -299,6 +306,11 @@ enum Catalog {
             var ops: [Operation] = [Studio.videoToLive] + Presets.manage(.video)
             if ff {
                 ops.append(editOp(video: true))
+                if MediaExtras.hdrAvailable {
+                    ops.append(single("hdr-sdr", "HDR → SDR", "sun.max", ext: "mp4", suffix: " SDR") {
+                        try MediaExtras.hdrToSDR($0, to: $1)
+                    })
+                }
                 ops += [fitVideo(8), fitVideo(25), remux,
                         media("720p", nil, ["-vf", "scale=-2:'min(720,ih)'", "-c:v", "libx264", "-crf", "23", "-preset", "medium",
                                             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"],
@@ -501,6 +513,26 @@ enum Catalog {
                 return d
             }
         }
+    }
+
+    private static var hapOperations: [Operation] {
+        guard MediaExtras.hapAvailable else { return [] }
+        return MediaExtras.HAP.allCases.map { format in
+            single(format.id, format.title, "film", ext: "mov", suffix: " " + format.title) {
+                try MediaExtras.hap($0, to: $1, format: format)
+            }
+        }
+    }
+
+    private static let pictureAudio = Operation(id: "picture-audio-video",
+        title: L("Картинка + звук → видео", "Picture + audio → video"), symbol: "film") { urls in
+        guard urls.count == 2, let picture = urls.first(where: { Kind.of($0) == .image }),
+              let audio = urls.first(where: { Kind.of($0) == .audio }) else {
+            throw RondoError(L("Выберите одну картинку и один аудиофайл", "Choose one image and one audio file"))
+        }
+        let dest = Paths.out(for: audio, ext: "mp4", suffix: " video")
+        try MediaExtras.pictureAudio(picture, audio: audio, to: dest)
+        return [dest]
     }
 
     private static func fitImage(_ mb: Int) -> Operation {
