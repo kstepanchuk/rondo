@@ -12,15 +12,26 @@ namespace Rondo.Windows
 {
     internal static class ParityTests
     {
+        static readonly HashSet<string> Passed=new HashSet<string>();
         static void Check(bool condition,string label){if(!condition)throw new Exception("FAIL: "+label);Console.WriteLine("PASS: "+label);}
         static string Exec(string exe,params string[] args){return Engines.Run(exe,args,120).GetAwaiter().GetResult();}
         static string Convert(string dir,string input,string id)
         {
             var op=Core.AllFormats.Single(f=>f.Command==id);
             Check(Core.Matches(input,op),id+" offered");
+            byte[] source=File.ReadAllBytes(input);
             string output=Core.ConvertAsync(input,op,dir).GetAwaiter().GetResult();
-            Check(File.Exists(output)||Directory.Exists(output),id+" output");
+            Check((File.Exists(output)&&new FileInfo(output).Length>0)||(Directory.Exists(output)&&Directory.GetFiles(output,"*",SearchOption.AllDirectories).Length>0),id+" nonempty output");
+            Check(File.ReadAllBytes(input).SequenceEqual(source),id+" source unchanged");
+            Passed.Add(id);
             return output;
+        }
+        static string MakeOfficeFixture(string dir,string input,string filter){
+            string output=Path.Combine(dir,"fixture-"+Guid.NewGuid().ToString("N"));
+            string profile=Path.Combine(dir,"profile-"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(output);Directory.CreateDirectory(profile);
+            Exec(Engines.Office,"-env:UserInstallation="+new Uri(profile+Path.DirectorySeparatorChar).AbsoluteUri,"--headless","--convert-to",filter,"--outdir",output,input);
+            return Directory.GetFiles(output).Single();
         }
         static void Main(string[] args)
         {
@@ -48,10 +59,22 @@ namespace Rondo.Windows
                 all(video,new[]{"ff-mov","ff-webm","ff-video-gif","ff-mp3","ff-wav","ff-m4a","ff-flac","ff-ogg","ff-hap","ff-hap_alpha","ff-hap_q","v-720","v-rot","v-small","v-vertical","v-fast","v-frame","v-remux","v-mute"});
                 all(audio,new[]{"ff-mp3","ff-m4a","ff-flac","ff-ogg","a-normal","a-mono","a-speed","a-48k"});
                 all(image,new[]{"img-jpg","img-tiff","img-gif","img-bmp","img-webp","img-avif","img-half","img-rot","img-flip","square","web","img-exif","img-pdf"});
+                string jpg=Directory.GetFiles(dir,"Картинка*.jpg").First();
+                all(jpg,new[]{"img-png"});
+                string subs=Path.Combine(dir,"Субтитры.srt");
+                File.WriteAllText(subs,"1\r\n00:00:00,000 --> 00:00:00,700\r\nПривет Rondo\r\n\r\n",new UTF8Encoding(false));
+                string subVideo=Path.Combine(dir,"Субтитры.mkv");
+                Exec(Engines.Ffmpeg,"-hide_banner","-loglevel","error","-nostdin","-i",video,"-i",subs,"-map","0:v","-map","0:a","-map","1:s","-c","copy",subVideo);
+                Check(File.ReadAllText(Convert(dir,subVideo,"v-subs")).Contains("Привет Rondo"),"embedded subtitles extracted");
                 string pdf=Directory.GetFiles(dir,"Картинка*.pdf").First();
-                all(pdf,new[]{"pdf-png","pdf-txt","pdf-rot","pdf-small","pdf-explode","pdf-split"});
+                all(pdf,new[]{"pdf-png","pdf-rot","pdf-small","pdf-explode","pdf-split"});
                 var text=Path.Combine(dir,"Текст.md");File.WriteAllText(text,"# Проверка\n\nТекст Rondo.\n",new UTF8Encoding(false));
                 all(text,new[]{"pandoc-docx","pandoc-rtf","pandoc-txt","pandoc-html","pandoc-odt","pandoc-epub","zip","7z"});
+                string html=Directory.GetFiles(dir,"Текст*.html").First();
+                Check(File.ReadAllText(Convert(dir,html,"pandoc-md")).Contains("Rondo"),"HTML -> Markdown");
+                string legacy=Path.Combine(dir,"legacy.txt");
+                File.WriteAllText(legacy,"Привет Rondo",Encoding.Unicode);
+                Check(File.ReadAllText(Convert(dir,legacy,"text-utf8"),new UTF8Encoding(false,true)).Contains("Привет"),"UTF-16LE BOM -> UTF-8");
                 string seven=Directory.GetFiles(dir,"Текст*.7z").First();string sevenOut=Convert(dir,seven,"unpack-7z");Check(File.ReadAllText(Path.Combine(sevenOut,"Текст.md")).Contains("Rondo"),"7z roundtrip");
                 string archive=Directory.GetFiles(dir,"Текст*.zip").First();
                 string extracted=Convert(dir,archive,"unpack");Check(File.ReadAllText(Path.Combine(extracted,"Текст.md")).Contains("Rondo"),"ZIP roundtrip");
@@ -87,12 +110,28 @@ namespace Rondo.Windows
                     string doc=Directory.GetFiles(dir,"Текст*.docx").First();
                     string officePdf=Convert(dir,doc,"office-pdf");
                     Check(new FileInfo(officePdf).Length>1000,"LibreOffice DOCX to PDF");
+                    string docLegacy=MakeOfficeFixture(dir,doc,"doc:MS Word 97");
+                    foreach(var id in new[]{"office-docx","office-rtf","office-txt","office-odt"})all(docLegacy,new[]{id});
+                    string xls=MakeOfficeFixture(dir,xlsx,"xls:MS Excel 97");
+                    all(xls,new[]{"office-xlsx","office-csv"});
+                    string slides=Path.Combine(dir,"slides.pptx");
+                    Exec(Engines.Pandoc,"--sandbox","--from","markdown","--to","pptx",text,"-o",slides);
+                    string slidesOut=Convert(dir,slides,"slides-png");
+                    Check(Directory.GetFiles(slidesOut,"*.png").Length>0,"slides rasterized");
+                    Check(File.ReadAllText(Convert(dir,officePdf,"pdf-txt")).Contains("Rondo"),"PDF text extracted");
                     string dataPdf=Convert(dir,xlsx,"office-pdf");
                     Check(new FileInfo(dataPdf).Length>1000,"LibreOffice XLSX to PDF");
                     string markPdf=Convert(dir,text,"md-pdf");
                     Check(new FileInfo(markPdf).Length>1000,"Markdown to PDF");
                 }
-                Console.WriteLine("TOTAL CATALOG: "+Core.AllFormats.Length);
+                // Blood transformations have their own semantic fixture tests in Tests.cs.
+                // Invoke each here as well, so coverage is checked against the actual enabled catalog.
+                string[] bloodInputs={subs,Path.Combine(dir,"test.vtt"),table,json,yml,json,table,yml};
+                File.WriteAllText(bloodInputs[1],"WEBVTT\n\n00:00:00.000 --> 00:00:00.700\nПривет Rondo\n\n",new UTF8Encoding(false));
+                for(int i=0;i<Core.Formats.Length;i++)all(bloodInputs[i],new[]{Core.Formats[i].Command});
+                var untested=Core.AllFormats.Select(f=>f.Command).Except(Passed).ToArray();
+                Console.WriteLine("PASSED CATALOG: "+Passed.Count+"/"+Core.AllFormats.Length);
+                if(untested.Length>0)errs.Add("Unverified catalog operations: "+String.Join(", ",untested));
                 if(errs.Count>0)throw new Exception(String.Join("\n",errs));
             } finally {Directory.Delete(dir,true);}
         }

@@ -79,6 +79,11 @@ namespace Rondo.Windows
         }
     }
 
+    internal static class AppIcon
+    {
+        internal static readonly Icon Value = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
+    }
+
     internal sealed class MainForm : Form
     {
         readonly ListBox files = new ListBox();
@@ -93,7 +98,7 @@ namespace Rondo.Windows
         internal MainForm(WinQueueManager manager=null, Action openQueue=null)
         {
             durable=manager;showQueue=openQueue;
-            Text = "Rondo · Windows alpha";
+            Text = "Rondo · Windows alpha"; Icon=AppIcon.Value;
             Width = 760; Height = 620; MinimumSize = new Size(600, 510);
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.Dpi; Font = new Font("Segoe UI", 10F);

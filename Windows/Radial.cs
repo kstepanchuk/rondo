@@ -178,7 +178,7 @@ namespace Rondo.Windows
         internal bool Finalizing {get{return finalizing;}}
         internal RadialWheel(Action<string[],WheelCommand> chosen)
         {
-            Chosen=chosen;Text="Rondo - Radial";
+            Chosen=chosen;Text="Rondo - Radial";Icon=AppIcon.Value;
             FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;
             StartPosition=FormStartPosition.Manual;AutoScaleMode=AutoScaleMode.None;
             DoubleBuffered=true;KeyPreview=true;AllowDrop=true;
@@ -493,7 +493,7 @@ namespace Rondo.Windows
             pause.CheckedChanged+=(s,e)=>{paused=pause.Checked;if(paused&&wheel.Visible&&wheel.Dragging)wheel.Dismiss();};
             menu.Items.Add(pause);menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Выход",null,(s,e)=>Quit());
-            tray=new NotifyIcon{Icon=SystemIcons.Application,Text="Rondo — круговое меню",Visible=true,ContextMenuStrip=menu};
+            tray=new NotifyIcon{Icon=AppIcon.Value,Text="Rondo — круговое меню",Visible=true,ContextMenuStrip=menu};
             tray.DoubleClick+=(s,e)=>Settings();
             key=new HotKeyWindow(Selected);
             dispatch=new Control();var handle=dispatch.Handle;

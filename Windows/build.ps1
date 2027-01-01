@@ -28,7 +28,7 @@ $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $files=@('Rondo.cs','Radial.cs','Engines.cs','Tables.cs','BatchTools.cs','DurableQueue.cs','QueueManager.cs')|ForEach-Object{Join-Path $PSScriptRoot $_}
 $common=@('/nologo','/platform:x64','/codepage:65001','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:Microsoft.CSharp.dll','/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll','/reference:System.Xml.Linq.dll','/reference:System.Runtime.Serialization.dll')
 $app=Join-Path $OutputDir 'Rondo.exe'
-& $csc @common /target:winexe "/out:$app" @files
+& $csc @common /target:winexe "/win32icon:$PSScriptRoot\Rondo.ico" "/out:$app" @files
 if($LASTEXITCODE -ne 0){throw 'GUI build failed'}
 $test=Join-Path $OutputDir 'Rondo.Tests.exe'
 & $csc @common /target:exe /main:Rondo.Windows.Tests "/out:$test" @files "$PSScriptRoot\Tests.cs"

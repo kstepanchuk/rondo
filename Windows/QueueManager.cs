@@ -178,7 +178,7 @@ namespace Rondo.Windows
         readonly ComboBox operations=new ComboBox();
         internal WinQueueForm(WinQueueManager m)
         {
-            manager=m;Text="Rondo — очередь";Width=870;Height=590;MinimumSize=new Size(650,430);
+            manager=m;Text="Rondo — очередь";Icon=AppIcon.Value;Width=870;Height=590;MinimumSize=new Size(650,430);
             StartPosition=FormStartPosition.CenterScreen;AutoScaleMode=AutoScaleMode.Dpi;Font=new Font("Segoe UI",10F);
             var tabs=new TabControl{Dock=DockStyle.Fill};
             var qp=new TabPage("Очередь");var wp=new TabPage("Папки-наблюдатели");tabs.TabPages.AddRange(new[]{qp,wp});Controls.Add(tabs);
